@@ -24,15 +24,23 @@
 
     // Tough Tier
     { id: 'x-wing', name: 'X-Wing', tier: 'Tough', wikiUrl: WIKI_BASE + 'X_Wing_Strategy', defaultEnabled: true },
+    { id: 'skyscraper', name: 'Skyscraper', tier: 'Tough', wikiUrl: WIKI_BASE + 'X_Cycles', defaultEnabled: true },
+    { id: 'two-string-kite', name: '2-String Kite', tier: 'Tough', wikiUrl: WIKI_BASE + 'X_Cycles', defaultEnabled: true },
     { id: 'simple-colouring', name: 'Simple Colouring', tier: 'Tough', wikiUrl: WIKI_BASE + 'Singles_Chains', defaultEnabled: true },
     { id: 'y-wing', name: 'Y-Wing', tier: 'Tough', wikiUrl: WIKI_BASE + 'Y_Wing_Strategy', defaultEnabled: true },
+    { id: 'w-wing', name: 'W-Wing', tier: 'Tough', wikiUrl: WIKI_BASE + 'W_Wing_Strategy', defaultEnabled: true },
     { id: 'swordfish', name: 'Swordfish', tier: 'Tough', wikiUrl: WIKI_BASE + 'Sword_Fish_Strategy', defaultEnabled: true },
     { id: 'xyz-wing', name: 'XYZ-Wing', tier: 'Tough', wikiUrl: WIKI_BASE + 'XYZ_Wing', defaultEnabled: true },
+    { id: 'bug-plus-one', name: 'BUG+1', tier: 'Tough', wikiUrl: WIKI_BASE + 'BUG', defaultEnabled: true },
 
     // Diabolical Tier
     { id: 'x-cycles', name: 'X-Cycles', tier: 'Diabolical', wikiUrl: WIKI_BASE + 'X_Cycles', defaultEnabled: true },
+    { id: 'medusa-3d', name: '3D Medusa', tier: 'Diabolical', wikiUrl: WIKI_BASE + '3D_Medusa', defaultEnabled: true },
     { id: 'xy-chain', name: 'XY-Chain', tier: 'Diabolical', wikiUrl: WIKI_BASE + 'XY_Chains', defaultEnabled: true },
+    { id: 'finned-x-wing', name: 'Finned X-Wing', tier: 'Diabolical', wikiUrl: WIKI_BASE + 'Finned_X_Wing', defaultEnabled: true },
+    { id: 'jellyfish', name: 'Jellyfish', tier: 'Diabolical', wikiUrl: WIKI_BASE + 'Jellyfish_Strategy', defaultEnabled: true },
     { id: 'unique-rectangle', name: 'Unique Rectangle', tier: 'Diabolical', wikiUrl: WIKI_BASE + 'Unique_Rectangles', defaultEnabled: true },
+    { id: 'wxyz-wing', name: 'WXYZ-Wing', tier: 'Diabolical', wikiUrl: WIKI_BASE + 'WXYZ-Wing', defaultEnabled: true },
   ];
 
   const STRATEGY_MAP = Object.fromEntries(STRATEGIES.map((s) => [s.id, s]));
@@ -388,7 +396,7 @@
   // =========================================================================
 
   function findFish(board, size, strategyId) {
-    const fishName = size === 2 ? 'X-Wing' : 'Swordfish';
+    const fishName = size === 2 ? 'X-Wing' : size === 3 ? 'Swordfish' : 'Jellyfish';
 
     // Row-based fish (eliminating in columns) & Column-based fish (eliminating in rows)
     for (const orientation of ['row', 'col']) {
@@ -743,6 +751,321 @@
       }
     }
     return null;
+  }
+
+  function findSkyscraper(board) {
+    for (const orientation of ['row', 'col']) {
+      const baseUnits = orientation === 'row' ? B.ROWS : B.COLS;
+      const getCoverIdx = orientation === 'row' ? B.colOf : B.rowOf;
+      const coverType = orientation === 'row' ? 'col' : 'row';
+
+      for (let d = 1; d <= 9; d++) {
+        const bit = 1 << d;
+        const pairs = [];
+        for (let i = 0; i < 9; i++) {
+          const cells = baseUnits[i].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit));
+          if (cells.length === 2) {
+            pairs.push({ index: i, cells, covers: [getCoverIdx(cells[0]), getCoverIdx(cells[1])] });
+          }
+        }
+        if (pairs.length < 2) continue;
+
+        for (let i = 0; i < pairs.length; i++) {
+          for (let j = i + 1; j < pairs.length; j++) {
+            const l1 = pairs[i], l2 = pairs[j];
+            // Find if exactly one cover index is shared (the base) and the other two differ (the roofs)
+            let sharedIdx = -1;
+            let b1 = -1, r1 = -1, b2 = -1, r2 = -1;
+            for (let a = 0; a < 2; a++) {
+              for (let b = 0; b < 2; b++) {
+                if (l1.covers[a] === l2.covers[b]) {
+                  if (sharedIdx !== -1) {
+                    // Both covers match -> that's an X-Wing, not a Skyscraper
+                    sharedIdx = -2;
+                    break;
+                  }
+                  sharedIdx = l1.covers[a];
+                  b1 = l1.cells[a];
+                  r1 = l1.cells[1 - a];
+                  b2 = l2.cells[b];
+                  r2 = l2.cells[1 - b];
+                }
+              }
+            }
+            if (sharedIdx < 0) continue;
+
+            const common = B.commonPeers([r1, r2]).filter(
+              (c) => c !== b1 && c !== b2 && board.values[c] === 0 && (board.candidates[c] & bit)
+            );
+            if (!common.length) continue;
+
+            const eliminations = common.map((cell) => ({ cell, digit: d }));
+            return makeStep('skyscraper', {
+              eliminations,
+              highlights: {
+                cells: [
+                  { cell: b1, role: 'base' },
+                  { cell: b2, role: 'base' },
+                  { cell: r1, role: 'pincer' },
+                  { cell: r2, role: 'pincer' },
+                ],
+                candidates: [
+                  { cell: b1, digit: d, color: 'green' },
+                  { cell: b2, digit: d, color: 'green' },
+                  { cell: r1, digit: d, color: 'blue' },
+                  { cell: r2, digit: d, color: 'blue' },
+                  ...eliminations.map((e) => ({ cell: e.cell, digit: d, color: 'red' })),
+                ],
+                links: [
+                  { fromCell: r1, fromDigit: d, toCell: b1, toDigit: d, type: 'strong' },
+                  { fromCell: b1, fromDigit: d, toCell: b2, toDigit: d, type: 'weak' },
+                  { fromCell: b2, fromDigit: d, toCell: r2, toDigit: d, type: 'strong' },
+                ],
+                units: [
+                  { type: orientation, index: l1.index },
+                  { type: orientation, index: l2.index },
+                  { type: coverType, index: sharedIdx },
+                ],
+              },
+              patternHint: (st) =>
+                `Look at candidate ${d} in ${B.formatUnit(orientation, l1.index, st)} and ${B.formatUnit(orientation, l2.index, st)} — they share ${B.formatUnit(coverType, sharedIdx, st)} as a base.`,
+              explanation: (st) =>
+                `Skyscraper on ${d} with base ${B.formatCell(b1, st)}–${B.formatCell(b2, st)} in ${B.formatUnit(coverType, sharedIdx, st)} and roofs ${B.formatCell(r1, st)}, ${B.formatCell(r2, st)}. ` +
+                `At least one of the two roof cells must be ${d}, eliminating ${d} from cells seeing both roofs: ${B.formatCells(common, st)}.`,
+            });
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function findTwoStringKite(board) {
+    for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d;
+      const rowPairs = [];
+      const colPairs = [];
+      for (let i = 0; i < 9; i++) {
+        const rCells = B.ROWS[i].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit));
+        if (rCells.length === 2) rowPairs.push({ index: i, cells: rCells });
+        const cCells = B.COLS[i].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit));
+        if (cCells.length === 2) colPairs.push({ index: i, cells: cCells });
+      }
+      if (!rowPairs.length || !colPairs.length) continue;
+
+      for (const rp of rowPairs) {
+        for (const cp of colPairs) {
+          const [ra, rb] = rp.cells;
+          const [ca, cb] = cp.cells;
+          if (ra === ca || ra === cb || rb === ca || rb === cb) continue;
+
+          for (const [rIn, rOut] of [[ra, rb], [rb, ra]]) {
+            for (const [cIn, cOut] of [[ca, cb], [cb, ca]]) {
+              const boxIdx = B.boxOf(rIn);
+              if (B.boxOf(cIn) !== boxIdx) continue;
+              if (B.boxOf(rOut) === boxIdx || B.boxOf(cOut) === boxIdx) continue;
+
+              const common = B.commonPeers([rOut, cOut]).filter(
+                (c) => c !== rIn && c !== cIn && board.values[c] === 0 && (board.candidates[c] & bit)
+              );
+              if (!common.length) continue;
+
+              const eliminations = common.map((cell) => ({ cell, digit: d }));
+              return makeStep('two-string-kite', {
+                eliminations,
+                highlights: {
+                  cells: [
+                    { cell: rIn, role: 'base' },
+                    { cell: cIn, role: 'base' },
+                    { cell: rOut, role: 'pincer' },
+                    { cell: cOut, role: 'pincer' },
+                  ],
+                  candidates: [
+                    { cell: rIn, digit: d, color: 'green' },
+                    { cell: cIn, digit: d, color: 'green' },
+                    { cell: rOut, digit: d, color: 'blue' },
+                    { cell: cOut, digit: d, color: 'blue' },
+                    ...eliminations.map((e) => ({ cell: e.cell, digit: d, color: 'red' })),
+                  ],
+                  links: [
+                    { fromCell: rOut, fromDigit: d, toCell: rIn, toDigit: d, type: 'strong' },
+                    { fromCell: rIn, fromDigit: d, toCell: cIn, toDigit: d, type: 'weak' },
+                    { fromCell: cIn, fromDigit: d, toCell: cOut, toDigit: d, type: 'strong' },
+                  ],
+                  units: [
+                    { type: 'row', index: rp.index },
+                    { type: 'col', index: cp.index },
+                    { type: 'box', index: boxIdx },
+                  ],
+                },
+                patternHint: (st) =>
+                  `Look at candidate ${d} linked through ${B.formatUnit('box', boxIdx, st)} from ${B.formatUnit('row', rp.index, st)} and ${B.formatUnit('col', cp.index, st)}.`,
+                explanation: (st) =>
+                  `2-String Kite on ${d}: strong links ${B.formatCell(rOut, st)}==${B.formatCell(rIn, st)} (${B.formatUnit('row', rp.index, st)}) and ${B.formatCell(cIn, st)}==${B.formatCell(cOut, st)} (${B.formatUnit('col', cp.index, st)}) meet weakly in ${B.formatUnit('box', boxIdx, st)}. ` +
+                  `Either ${B.formatCell(rOut, st)} or ${B.formatCell(cOut, st)} must be ${d}, eliminating ${d} from ${B.formatCells(common, st)}.`,
+              });
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function findWWing(board) {
+    const bivalues = [];
+    for (let i = 0; i < 81; i++) {
+      if (board.values[i] === 0 && B.popcount(board.candidates[i]) === 2) {
+        bivalues.push(i);
+      }
+    }
+    if (bivalues.length < 2) return null;
+
+    const strongEdgesByDigit = Array.from({ length: 10 }, (_, d) =>
+      d >= 1 ? getStrongLinksForDigit(board, d).edges : []
+    );
+
+    for (let i = 0; i < bivalues.length; i++) {
+      const c1 = bivalues[i];
+      const mask = board.candidates[c1];
+      for (let j = i + 1; j < bivalues.length; j++) {
+        const c2 = bivalues[j];
+        if (board.candidates[c2] !== mask || B.sees(c1, c2)) continue;
+
+        const [dA, dB] = B.maskToDigits(mask);
+        for (const [linkDigit, elimDigit] of [[dA, dB], [dB, dA]]) {
+          const elimBit = 1 << elimDigit;
+          const common = B.commonPeers([c1, c2]).filter(
+            (c) => board.values[c] === 0 && (board.candidates[c] & elimBit)
+          );
+          if (!common.length) continue;
+
+          for (const edge of strongEdgesByDigit[linkDigit]) {
+            const { a: s1, b: s2, unit } = edge;
+            if (s1 === c1 || s1 === c2 || s2 === c1 || s2 === c2) continue;
+
+            let p1 = -1, p2 = -1;
+            if (B.sees(c1, s1) && B.sees(c2, s2)) {
+              p1 = s1; p2 = s2;
+            } else if (B.sees(c1, s2) && B.sees(c2, s1)) {
+              p1 = s2; p2 = s1;
+            } else {
+              continue;
+            }
+
+            const eliminations = common.map((cell) => ({ cell, digit: elimDigit }));
+            return makeStep('w-wing', {
+              eliminations,
+              highlights: {
+                cells: [
+                  { cell: c1, role: 'pincer' },
+                  { cell: c2, role: 'pincer' },
+                  { cell: p1, role: 'base' },
+                  { cell: p2, role: 'base' },
+                ],
+                candidates: [
+                  { cell: c1, digit: linkDigit, color: 'green' },
+                  { cell: c1, digit: elimDigit, color: 'blue' },
+                  { cell: c2, digit: linkDigit, color: 'green' },
+                  { cell: c2, digit: elimDigit, color: 'blue' },
+                  { cell: p1, digit: linkDigit, color: 'green' },
+                  { cell: p2, digit: linkDigit, color: 'green' },
+                  ...eliminations.map((e) => ({ cell: e.cell, digit: elimDigit, color: 'red' })),
+                ],
+                links: [
+                  { fromCell: c1, fromDigit: linkDigit, toCell: p1, toDigit: linkDigit, type: 'weak' },
+                  { fromCell: p1, fromDigit: linkDigit, toCell: p2, toDigit: linkDigit, type: 'strong' },
+                  { fromCell: p2, fromDigit: linkDigit, toCell: c2, toDigit: linkDigit, type: 'weak' },
+                ],
+                units: [{ type: unit.type, index: unit.index }],
+              },
+              patternHint: (st) =>
+                `Look at the identical bi-value pair ${B.formatCell(c1, st)} and ${B.formatCell(c2, st)} {${dA},${dB}}, linked via ${linkDigit} in ${B.formatUnit(unit.type, unit.index, st)}.`,
+              explanation: (st) =>
+                `W-Wing on {${dA},${dB}} in ${B.formatCell(c1, st)} and ${B.formatCell(c2, st)}, connected by the strong link on ${linkDigit} between ${B.formatCell(p1, st)} and ${B.formatCell(p2, st)} in ${B.formatUnit(unit.type, unit.index, st)}. ` +
+                `At least one of ${B.formatCell(c1, st)} or ${B.formatCell(c2, st)} must be ${elimDigit}, eliminating ${elimDigit} from their common peers: ${B.formatCells(common, st)}.`,
+            });
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  function findBugPlusOne(board) {
+    let bugCell = -1;
+    let emptyCount = 0;
+
+    for (let i = 0; i < 81; i++) {
+      if (board.values[i] !== 0) continue;
+      emptyCount++;
+      const cnt = B.popcount(board.candidates[i]);
+      if (cnt === 2) continue;
+      if (cnt === 3 && bugCell === -1) {
+        bugCell = i;
+      } else {
+        return null;
+      }
+    }
+    if (bugCell === -1 || emptyCount < 5) return null;
+
+    const bugRow = B.rowOf(bugCell);
+    const bugCol = B.colOf(bugCell);
+    const bugBox = B.boxOf(bugCell);
+    const bugDigits = B.maskToDigits(board.candidates[bugCell]);
+
+    // Identify the unique candidate appearing 3 times in bugCell's row, col, and box
+    let targetD = -1;
+    for (const d of bugDigits) {
+      const bit = 1 << d;
+      const rCnt = B.ROWS[bugRow].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit)).length;
+      const cCnt = B.COLS[bugCol].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit)).length;
+      const bCnt = B.BOXES[bugBox].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit)).length;
+      if (rCnt === 3 && cCnt === 3 && bCnt === 3) {
+        if (targetD !== -1) return null; // ambiguous
+        targetD = d;
+      }
+    }
+    if (targetD === -1) return null;
+
+    // Verify the strict BUG+1 invariant across every unit and every digit on the board
+    for (const unit of B.ALL_UNITS) {
+      const isBugUnit =
+        (unit.type === 'row' && unit.index === bugRow) ||
+        (unit.type === 'col' && unit.index === bugCol) ||
+        (unit.type === 'box' && unit.index === bugBox);
+
+      for (let d = 1; d <= 9; d++) {
+        const bit = 1 << d;
+        let cnt = 0;
+        for (const c of unit.cells) {
+          if (board.values[c] === 0 && (board.candidates[c] & bit)) cnt++;
+        }
+        if (cnt === 0) continue;
+        if (isBugUnit && d === targetD) {
+          if (cnt !== 3) return null;
+        } else {
+          if (cnt !== 2) return null;
+        }
+      }
+    }
+
+    return makeStep('bug-plus-one', {
+      placements: [{ cell: bugCell, digit: targetD }],
+      highlights: {
+        cells: [{ cell: bugCell, role: 'target' }],
+        candidates: bugDigits.map((d) => ({
+          cell: bugCell,
+          digit: d,
+          color: d === targetD ? 'green' : 'blue',
+        })),
+      },
+      patternHint: (st) =>
+        `Every unsolved cell except ${B.formatCell(bugCell, st)} has exactly 2 candidates — check which candidate in ${B.formatCell(bugCell, st)} breaks the deadly BUG pattern.`,
+      explanation: (st) =>
+        `BUG+1 (Bivalue Universal Grave): every remaining cell has 2 candidates except ${B.formatCell(bugCell, st)} {${bugDigits.join(',')}}. ` +
+        `Candidate ${targetD} is the only digit appearing 3 times in ${B.formatCell(bugCell, st)}'s row, column, and box — removing it would leave a deadly multi-solution BUG, so ${B.formatCell(bugCell, st)} must be ${targetD}.`,
+    });
   }
 
   // =========================================================================
@@ -1332,6 +1655,551 @@
     return null;
   }
 
+  /**
+   * 3D Medusa (Multi-digit strong-link colouring across bi-value cells and conjugate pairs)
+   * Implements all 6 SudokuWiki elimination rules.
+   */
+  function find3DMedusa(board) {
+    const adj = new Map(); // nodeId (cell * 10 + d) -> Set<nodeId>
+
+    function addLink(u, v) {
+      if (!adj.has(u)) adj.set(u, new Set());
+      if (!adj.has(v)) adj.set(v, new Set());
+      adj.get(u).add(v);
+      adj.get(v).add(u);
+    }
+
+    // 1. Bi-value cell strong links
+    for (let c = 0; c < 81; c++) {
+      if (board.values[c] !== 0) continue;
+      if (B.popcount(board.candidates[c]) === 2) {
+        const [a, b] = B.maskToDigits(board.candidates[c]);
+        addLink(c * 10 + a, c * 10 + b);
+      }
+    }
+
+    // 2. Conjugate pair (bi-location) strong links in every unit
+    for (const unit of B.ALL_UNITS) {
+      for (let d = 1; d <= 9; d++) {
+        const bit = 1 << d;
+        const cells = unit.cells.filter((c) => board.values[c] === 0 && (board.candidates[c] & bit));
+        if (cells.length === 2) {
+          addLink(cells[0] * 10 + d, cells[1] * 10 + d);
+        }
+      }
+    }
+
+    const visited = new Set();
+
+    for (const start of adj.keys()) {
+      if (visited.has(start)) continue;
+
+      const color = new Map(); // nodeId -> 0 (Green) | 1 (Blue)
+      const treeLinks = [];
+      const queue = [start];
+      color.set(start, 0);
+      visited.add(start);
+      let bipartite = true;
+
+      while (queue.length) {
+        const u = queue.shift();
+        const cu = color.get(u);
+        for (const v of adj.get(u)) {
+          if (!color.has(v)) {
+            color.set(v, 1 - cu);
+            visited.add(v);
+            treeLinks.push({
+              fromCell: Math.floor(u / 10),
+              fromDigit: u % 10,
+              toCell: Math.floor(v / 10),
+              toDigit: v % 10,
+              type: 'strong',
+            });
+            queue.push(v);
+          } else if (color.get(v) === cu) {
+            bipartite = false;
+          }
+        }
+      }
+
+      if (!bipartite || color.size < 4) continue;
+
+      const group0 = []; // { id, cell, digit }
+      const group1 = [];
+      const byCell = new Map(); // cell -> [{ digit, color }]
+
+      for (const [id, col] of color.entries()) {
+        const node = { id, cell: Math.floor(id / 10), digit: id % 10 };
+        if (col === 0) group0.push(node);
+        else group1.push(node);
+        if (!byCell.has(node.cell)) byCell.set(node.cell, []);
+        byCell.get(node.cell).push({ digit: node.digit, color: col });
+      }
+
+      const makeWholeColorStep = (badColor, badGroup, goodGroup, subName, patternHint, explanation) => {
+        const goodColorName = badColor === 0 ? 'blue' : 'green';
+        const goodCells = Array.from(new Set(goodGroup.map((n) => n.cell)));
+        const badCells = Array.from(new Set(badGroup.map((n) => n.cell)));
+        const eliminations = badGroup.map((n) => ({ cell: n.cell, digit: n.digit }));
+        return makeStep('medusa-3d', {
+          subName,
+          eliminations,
+          highlights: {
+            cells: [
+              ...goodCells.map((c) => ({ cell: c, role: 'chain' })),
+              ...badCells.map((c) => ({ cell: c, role: 'target' })),
+            ],
+            candidates: [
+              ...goodGroup.map((n) => ({ cell: n.cell, digit: n.digit, color: goodColorName })),
+              ...badGroup.map((n) => ({ cell: n.cell, digit: n.digit, color: 'red' })),
+            ],
+            links: treeLinks,
+          },
+          patternHint,
+          explanation,
+        });
+      };
+
+      // Rule 1: Twice in a Cell (two candidates of the SAME colour in one cell)
+      for (const [badColor, badGroup, goodGroup] of [[0, group0, group1], [1, group1, group0]]) {
+        for (const [cell, entries] of byCell.entries()) {
+          const sameCol = entries.filter((e) => e.color === badColor);
+          if (sameCol.length >= 2) {
+            const badName = badColor === 0 ? 'Green' : 'Blue';
+            return makeWholeColorStep(
+              badColor, badGroup, goodGroup,
+              'Rule 1: Twice in a Cell',
+              (st) => `Trace the 3D Medusa strong-link cluster starting at ${B.formatCell(Math.floor(start / 10), st)} and inspect ${B.formatCell(cell, st)}.`,
+              (st) => `3D Medusa (Rule 1): ${B.formatCell(cell, st)} holds two ${badName} candidates (${sameCol.map((e) => e.digit).join(' and ')}). Since a cell can only hold one digit, all ${badName} candidates are false (${badGroup.length} eliminations).`
+            );
+          }
+        }
+      }
+
+      // Rule 2: Twice in a Unit (two candidates of the SAME colour & SAME digit see each other)
+      for (const [badColor, badGroup, goodGroup] of [[0, group0, group1], [1, group1, group0]]) {
+        let pair = null;
+        for (let i = 0; i < badGroup.length && !pair; i++) {
+          for (let j = i + 1; j < badGroup.length; j++) {
+            if (badGroup[i].digit === badGroup[j].digit && B.sees(badGroup[i].cell, badGroup[j].cell)) {
+              pair = [badGroup[i], badGroup[j]];
+              break;
+            }
+          }
+        }
+        if (pair) {
+          const badName = badColor === 0 ? 'Green' : 'Blue';
+          return makeWholeColorStep(
+            badColor, badGroup, goodGroup,
+            'Rule 2: Twice in a Unit',
+            (st) => `Colour the 3D Medusa cluster from ${B.formatCell(Math.floor(start / 10), st)} and look for two same-colour ${pair[0].digit}s in one unit.`,
+            (st) => `3D Medusa (Rule 2): two ${badName} ${pair[0].digit}s (${B.formatCell(pair[0].cell, st)} and ${B.formatCell(pair[1].cell, st)}) see each other. All ${badName} candidates are therefore false (${badGroup.length} eliminations).`
+          );
+        }
+      }
+
+      // Rule 6: Cell Emptied by a Colour (every candidate in an empty cell sees a badColor peer)
+      for (const [badColor, badGroup, goodGroup] of [[0, group0, group1], [1, group1, group0]]) {
+        for (let c = 0; c < 81; c++) {
+          if (board.values[c] !== 0) continue;
+          const entries = byCell.get(c);
+          if (entries && entries.some((e) => e.color === badColor)) continue;
+          const cDigits = B.maskToDigits(board.candidates[c]);
+          if (cDigits.length < 2) continue;
+          const allBlocked = cDigits.every((d) =>
+            badGroup.some((n) => n.digit === d && B.sees(c, n.cell))
+          );
+          if (allBlocked) {
+            const badName = badColor === 0 ? 'Green' : 'Blue';
+            return makeWholeColorStep(
+              badColor, badGroup, goodGroup,
+              'Rule 6: Cell Emptied by Colour',
+              (st) => `Colour the 3D Medusa cluster from ${B.formatCell(Math.floor(start / 10), st)} and check what happens to cell ${B.formatCell(c, st)}.`,
+              (st) => `3D Medusa (Rule 6): if ${badName} were true, every candidate in ${B.formatCell(c, st)} {${cDigits.join(',')}} would be eliminated. Therefore all ${badName} candidates are false (${badGroup.length} eliminations).`
+            );
+          }
+        }
+      }
+
+      // Rule 3: Two Colours in a Cell -> eliminate all uncoloured candidates in that cell
+      const rule3Elims = [];
+      for (const [cell, entries] of byCell.entries()) {
+        const has0 = entries.some((e) => e.color === 0);
+        const has1 = entries.some((e) => e.color === 1);
+        if (!has0 || !has1) continue;
+        for (const d of B.maskToDigits(board.candidates[cell])) {
+          if (!color.has(cell * 10 + d)) {
+            rule3Elims.push({ cell, digit: d });
+          }
+        }
+      }
+      if (rule3Elims.length) {
+        const allCells = Array.from(byCell.keys());
+        return makeStep('medusa-3d', {
+          subName: 'Rule 3: Two Colours in a Cell',
+          eliminations: rule3Elims,
+          highlights: {
+            cells: allCells.map((c) => ({ cell: c, role: 'chain' })),
+            candidates: [
+              ...group0.map((n) => ({ cell: n.cell, digit: n.digit, color: 'green' })),
+              ...group1.map((n) => ({ cell: n.cell, digit: n.digit, color: 'blue' })),
+              ...rule3Elims.map((e) => ({ cell: e.cell, digit: e.digit, color: 'red' })),
+            ],
+            links: treeLinks,
+          },
+          patternHint: (st) =>
+            `Colour the 3D Medusa cluster from ${B.formatCell(Math.floor(start / 10), st)} and look for a cell containing both Green and Blue candidates.`,
+          explanation: (st) =>
+            `3D Medusa (Rule 3): a cell contains both a Green and a Blue candidate, so one of those two must fill the cell — eliminating all other candidates: ` +
+            rule3Elims.map((e) => `${e.digit} from ${B.formatCell(e.cell, st)}`).join(', ') + '.',
+        });
+      }
+
+      // Rule 4: Two Colours Elsewhere (uncoloured (c, d) sees both a Green (*, d) and a Blue (*, d))
+      const rule4Elims = [];
+      for (let c = 0; c < 81; c++) {
+        if (board.values[c] !== 0) continue;
+        for (const d of B.maskToDigits(board.candidates[c])) {
+          if (color.has(c * 10 + d)) continue;
+          const sees0 = group0.some((n) => n.digit === d && B.sees(c, n.cell));
+          const sees1 = group1.some((n) => n.digit === d && B.sees(c, n.cell));
+          if (sees0 && sees1) {
+            rule4Elims.push({ cell: c, digit: d });
+          }
+        }
+      }
+      if (rule4Elims.length) {
+        const allCells = Array.from(byCell.keys());
+        return makeStep('medusa-3d', {
+          subName: 'Rule 4: Two Colours Elsewhere',
+          eliminations: rule4Elims,
+          highlights: {
+            cells: allCells.map((c) => ({ cell: c, role: 'chain' })),
+            candidates: [
+              ...group0.map((n) => ({ cell: n.cell, digit: n.digit, color: 'green' })),
+              ...group1.map((n) => ({ cell: n.cell, digit: n.digit, color: 'blue' })),
+              ...rule4Elims.map((e) => ({ cell: e.cell, digit: e.digit, color: 'red' })),
+            ],
+            links: treeLinks,
+          },
+          patternHint: (st) =>
+            `Colour the 3D Medusa cluster from ${B.formatCell(Math.floor(start / 10), st)} and look for an uncoloured candidate seeing both colours of the same digit.`,
+          explanation: (st) =>
+            `3D Medusa (Rule 4): either all Green or all Blue candidates are true. The following uncoloured candidates see both a Green and a Blue copy of their digit and can be eliminated: ` +
+            rule4Elims.map((e) => `${e.digit} from ${B.formatCell(e.cell, st)}`).join(', ') + '.',
+        });
+      }
+
+      // Rule 5: Two Colours Unit + Cell (uncoloured (c, d) sees colour C of digit d, and cell c holds colour 1-C)
+      const rule5Elims = [];
+      for (const [c, entries] of byCell.entries()) {
+        const has0 = entries.some((e) => e.color === 0);
+        const has1 = entries.some((e) => e.color === 1);
+        for (const d of B.maskToDigits(board.candidates[c])) {
+          if (color.has(c * 10 + d)) continue;
+          const hitBy0 = has1 && group0.some((n) => n.digit === d && B.sees(c, n.cell));
+          const hitBy1 = has0 && group1.some((n) => n.digit === d && B.sees(c, n.cell));
+          if (hitBy0 || hitBy1) {
+            rule5Elims.push({ cell: c, digit: d });
+          }
+        }
+      }
+      if (rule5Elims.length) {
+        const allCells = Array.from(byCell.keys());
+        return makeStep('medusa-3d', {
+          subName: 'Rule 5: Two Colours Unit + Cell',
+          eliminations: rule5Elims,
+          highlights: {
+            cells: allCells.map((c) => ({ cell: c, role: 'chain' })),
+            candidates: [
+              ...group0.map((n) => ({ cell: n.cell, digit: n.digit, color: 'green' })),
+              ...group1.map((n) => ({ cell: n.cell, digit: n.digit, color: 'blue' })),
+              ...rule5Elims.map((e) => ({ cell: e.cell, digit: e.digit, color: 'red' })),
+            ],
+            links: treeLinks,
+          },
+          patternHint: (st) =>
+            `Colour the 3D Medusa cluster from ${B.formatCell(Math.floor(start / 10), st)} and look for an uncoloured candidate whose cell has one colour while seeing the opposite colour of that digit.`,
+          explanation: (st) =>
+            `3D Medusa (Rule 5): each eliminated candidate sits in a cell containing one colour while seeing a peer with the opposite colour of the same digit — eliminating ` +
+            rule5Elims.map((e) => `${e.digit} from ${B.formatCell(e.cell, st)}`).join(', ') + '.',
+        });
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Finned (and Sashimi) X-Wing
+   */
+  function findFinnedXWing(board) {
+    for (const orientation of ['row', 'col']) {
+      const baseUnits = orientation === 'row' ? B.ROWS : B.COLS;
+      const coverUnits = orientation === 'row' ? B.COLS : B.ROWS;
+      const getCoverIdx = orientation === 'row' ? B.colOf : B.rowOf;
+      const baseType = orientation;
+      const coverType = orientation === 'row' ? 'col' : 'row';
+
+      for (let d = 1; d <= 9; d++) {
+        const bit = 1 << d;
+        const linesByCount = [];
+        for (let i = 0; i < 9; i++) {
+          const cells = baseUnits[i].filter((c) => board.values[c] === 0 && (board.candidates[c] & bit));
+          linesByCount.push(cells);
+        }
+
+        for (let r1 = 0; r1 < 9; r1++) {
+          const cleanCells = linesByCount[r1];
+          if (cleanCells.length !== 2) continue;
+          const c1 = getCoverIdx(cleanCells[0]);
+          const c2 = getCoverIdx(cleanCells[1]);
+
+          for (let r2 = 0; r2 < 9; r2++) {
+            if (r2 === r1) continue;
+            const finnedLine = linesByCount[r2];
+            if (finnedLine.length < 2 || finnedLine.length > 4) continue;
+
+            const inCover = [];
+            const fins = [];
+            for (const cell of finnedLine) {
+              const ci = getCoverIdx(cell);
+              if (ci === c1 || ci === c2) inCover.push(cell);
+              else fins.push(cell);
+            }
+            if (fins.length < 1 || fins.length > 2 || inCover.length < 1) continue;
+
+            // All fins must lie in a single box
+            const finBox = B.boxOf(fins[0]);
+            if (fins.some((f) => B.boxOf(f) !== finBox)) continue;
+
+            // Find which cover column/row intersects r2 inside finBox
+            for (const cTarget of [c1, c2]) {
+              const cornerCell = orientation === 'row' ? r2 * 9 + cTarget : cTarget * 9 + r2;
+              if (B.boxOf(cornerCell) !== finBox) continue;
+              // Skip trivial pointing pair case where r2 has only cornerCell + fins (all inside finBox)
+              if (inCover.length === 1 && inCover[0] === cornerCell) continue;
+
+              const eliminations = [];
+              for (const cell of coverUnits[cTarget]) {
+                if (
+                  B.boxOf(cell) === finBox &&
+                  !cleanCells.includes(cell) &&
+                  !finnedLine.includes(cell) &&
+                  board.values[cell] === 0 &&
+                  (board.candidates[cell] & bit)
+                ) {
+                  eliminations.push({ cell, digit: d });
+                }
+              }
+              if (!eliminations.length) continue;
+
+              const isSashimi = inCover.length === 1;
+              const baseCells = [...cleanCells, ...inCover];
+              return makeStep('finned-x-wing', {
+                subName: isSashimi ? 'Sashimi' : undefined,
+                eliminations,
+                highlights: {
+                  cells: [
+                    ...baseCells.map((c) => ({ cell: c, role: 'base' })),
+                    ...fins.map((c) => ({ cell: c, role: 'pincer' })),
+                  ],
+                  candidates: [
+                    ...baseCells.map((c) => ({ cell: c, digit: d, color: 'green' })),
+                    ...fins.map((c) => ({ cell: c, digit: d, color: 'blue' })),
+                    ...eliminations.map((e) => ({ cell: e.cell, digit: d, color: 'red' })),
+                  ],
+                  units: [
+                    { type: baseType, index: r1 },
+                    { type: baseType, index: r2 },
+                    { type: 'box', index: finBox },
+                  ],
+                },
+                patternHint: (st) =>
+                  `Look at candidate ${d} in ${B.formatUnit(baseType, r1, st)} and ${B.formatUnit(baseType, r2, st)} with fin ${B.formatCells(fins, st)} in ${B.formatUnit('box', finBox, st)}.`,
+                explanation: (st) =>
+                  `${isSashimi ? 'Sashimi' : 'Finned'} X-Wing on ${d} in ${B.formatUnit(baseType, r1, st)} and ${B.formatUnit(baseType, r2, st)} (covers ${B.formatUnit(coverType, c1, st)}, ${B.formatUnit(coverType, c2, st)}) with fin ${B.formatCells(fins, st)} in ${B.formatUnit('box', finBox, st)}. ` +
+                  `Whether a fin is ${d} or the X-Wing holds, ${d} is eliminated from ${B.formatCells(eliminations.map((e) => e.cell), st)}.`,
+              });
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * WXYZ-Wing (4 cells, 4 candidates {W, X, Y, Z}, at least 3 restricted digits)
+   * Searches both pivot-based wings (pivot + 3 peers) and two-house (box + line) WXYZ-Wings.
+   */
+  function findWXYZWing(board) {
+    const eligible = [];
+    for (let i = 0; i < 81; i++) {
+      if (board.values[i] !== 0) continue;
+      const cnt = B.popcount(board.candidates[i]);
+      if (cnt >= 2 && cnt <= 4) eligible.push(i);
+    }
+    if (eligible.length < 4) return null;
+
+    const checked = new Set();
+
+    function evaluateQuad(cells, pivotCell) {
+      const sorted = cells.slice().sort((a, b) => a - b);
+      const key = sorted.join(',');
+      if (checked.has(key)) return null;
+      checked.add(key);
+
+      // Must not all lie in a single row, column, or box (that would be a Naked Quad)
+      if (
+        sorted.every((c) => B.rowOf(c) === B.rowOf(sorted[0])) ||
+        sorted.every((c) => B.colOf(c) === B.colOf(sorted[0])) ||
+        sorted.every((c) => B.boxOf(c) === B.boxOf(sorted[0]))
+      ) {
+        return null;
+      }
+
+      let union = 0;
+      for (const c of sorted) union |= board.candidates[c];
+      if (B.popcount(union) !== 4) return null;
+
+      // Reject if any 3-cell subset already has <= 3 candidates (smaller wing / subset)
+      for (let skip = 0; skip < 4; skip++) {
+        let subUnion = 0;
+        for (let k = 0; k < 4; k++) {
+          if (k !== skip) subUnion |= board.candidates[sorted[k]];
+        }
+        if (B.popcount(subUnion) <= 3) return null;
+      }
+
+      const digits = B.maskToDigits(union);
+      const cellsByDigit = {};
+      const unrestricted = [];
+
+      for (const d of digits) {
+        const bit = 1 << d;
+        const holding = sorted.filter((c) => board.candidates[c] & bit);
+        cellsByDigit[d] = holding;
+        let restricted = true;
+        for (let i = 0; i < holding.length && restricted; i++) {
+          for (let j = i + 1; j < holding.length; j++) {
+            if (!B.sees(holding[i], holding[j])) {
+              restricted = false;
+              break;
+            }
+          }
+        }
+        if (!restricted) unrestricted.push(d);
+      }
+
+      // Need at least 3 restricted digits so the remaining non-restricted digit Z is forced into one of its wing cells
+      if (unrestricted.length > 1) return null;
+
+      const elimCandidates = unrestricted.length === 1 ? [unrestricted[0]] : digits;
+      const quadSet = new Set(sorted);
+
+      for (const z of elimCandidates) {
+        const zCells = cellsByDigit[z];
+        if (zCells.length < 2) continue;
+
+        const zBit = 1 << z;
+        const common = B.commonPeers(zCells).filter(
+          (c) => !quadSet.has(c) && board.values[c] === 0 && (board.candidates[c] & zBit)
+        );
+        if (!common.length) continue;
+
+        const eliminations = common.map((cell) => ({ cell, digit: z }));
+        const candHighlights = [];
+        for (const c of sorted) {
+          for (const d of B.maskToDigits(board.candidates[c])) {
+            candHighlights.push({ cell: c, digit: d, color: d === z ? 'blue' : 'green' });
+          }
+        }
+        for (const e of eliminations) {
+          candHighlights.push({ cell: e.cell, digit: z, color: 'red' });
+        }
+
+        return makeStep('wxyz-wing', {
+          eliminations,
+          highlights: {
+            cells: sorted.map((c) => ({
+              cell: c,
+              role: c === pivotCell ? 'pivot' : 'pincer',
+            })),
+            candidates: candHighlights,
+          },
+          patternHint: (st) =>
+            `Look at the 4-cell WXYZ-Wing ${B.formatCells(sorted, st)} on {${digits.join(',')}} and candidate ${z}.`,
+          explanation: (st) =>
+            `WXYZ-Wing in ${B.formatCells(sorted, st)} using digits {${digits.join(',')}}. ` +
+            `Every digit except ${z} is restricted within the wing, so at least one of ${B.formatCells(zCells, st)} must be ${z} — eliminating ${z} from cells seeing all of them: ${B.formatCells(common, st)}.`,
+        });
+      }
+
+      return null;
+    }
+
+    // Pattern A: Pivot + 3 peer cells
+    for (const pivot of eligible) {
+      const mP = board.candidates[pivot];
+      const peers = eligible.filter((c) => B.sees(pivot, c));
+      if (peers.length < 3) continue;
+
+      for (let i = 0; i < peers.length; i++) {
+        const u1 = mP | board.candidates[peers[i]];
+        if (B.popcount(u1) > 4) continue;
+        for (let j = i + 1; j < peers.length; j++) {
+          const u2 = u1 | board.candidates[peers[j]];
+          if (B.popcount(u2) > 4) continue;
+          for (let k = j + 1; k < peers.length; k++) {
+            const u3 = u2 | board.candidates[peers[k]];
+            if (B.popcount(u3) !== 4) continue;
+            const step = evaluateQuad([pivot, peers[i], peers[j], peers[k]], pivot);
+            if (step) return step;
+          }
+        }
+      }
+    }
+
+    // Pattern B: Two-house WXYZ-Wing (Box + intersecting Row or Column)
+    const eligibleSet = new Set(eligible);
+    for (let b = 0; b < 9; b++) {
+      const br = Math.floor(b / 3) * 3;
+      const bc = (b % 3) * 3;
+      const intersectingLines = [
+        B.ROWS[br], B.ROWS[br + 1], B.ROWS[br + 2],
+        B.COLS[bc], B.COLS[bc + 1], B.COLS[bc + 2],
+      ];
+      for (const line of intersectingLines) {
+        const poolSet = new Set();
+        for (const c of B.BOXES[b]) if (eligibleSet.has(c)) poolSet.add(c);
+        for (const c of line) if (eligibleSet.has(c)) poolSet.add(c);
+        const pool = Array.from(poolSet);
+        if (pool.length < 4) continue;
+
+        for (let i = 0; i < pool.length; i++) {
+          const m0 = board.candidates[pool[i]];
+          for (let j = i + 1; j < pool.length; j++) {
+            const u1 = m0 | board.candidates[pool[j]];
+            if (B.popcount(u1) > 4) continue;
+            for (let k = j + 1; k < pool.length; k++) {
+              const u2 = u1 | board.candidates[pool[k]];
+              if (B.popcount(u2) > 4) continue;
+              for (let l = k + 1; l < pool.length; l++) {
+                const u3 = u2 | board.candidates[pool[l]];
+                if (B.popcount(u3) !== 4) continue;
+                const step = evaluateQuad([pool[i], pool[j], pool[k], pool[l]], -1);
+                if (step) return step;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
   // =========================================================================
   // STRATEGY DISPATCHER & PUZZLE GRADER
   // =========================================================================
@@ -1348,13 +2216,21 @@
     'pointing-pair': (b) => findPointingPair(b),
     'box-line': (b) => findBoxLineReduction(b),
     'x-wing': (b) => findFish(b, 2, 'x-wing'),
+    'skyscraper': (b) => findSkyscraper(b),
+    'two-string-kite': (b) => findTwoStringKite(b),
     'simple-colouring': (b) => findSimpleColouring(b),
     'y-wing': (b) => findYWing(b),
+    'w-wing': (b) => findWWing(b),
     'swordfish': (b) => findFish(b, 3, 'swordfish'),
     'xyz-wing': (b) => findXYZWing(b),
+    'bug-plus-one': (b) => findBugPlusOne(b),
     'x-cycles': (b) => findXCycles(b),
+    'medusa-3d': (b) => find3DMedusa(b),
     'xy-chain': (b) => findXYChain(b),
+    'finned-x-wing': (b) => findFinnedXWing(b),
+    'jellyfish': (b) => findFish(b, 4, 'jellyfish'),
     'unique-rectangle': (b) => findUniqueRectangle(b),
+    'wxyz-wing': (b) => findWXYZWing(b),
   };
 
   function getDefaultEnabledMap() {

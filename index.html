@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#14161a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Sudoku Coach" />
+  <title>Sudoku Coach — SudokuWiki Edition</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icon.svg" alt="" class="brand-icon" />
+      <h1>Sudoku Coach</h1>
+      <span class="brand-tag">SudokuWiki Logic</span>
+    </div>
+
+    <div class="topbar-controls">
+      <select id="sampleSelect" class="select-control" aria-label="Load sample puzzle"></select>
+      <button id="coordToggleBtn" class="btn btn-sm" title="Switch between SudokuWiki A1-J9 and r1c1 notation">A1–J9</button>
+      <button id="candToggleBtn" class="btn btn-sm btn-active" title="Show or hide pencil-mark candidates">Candidates: On</button>
+      <button id="scanQuickBtn" class="btn btn-sm btn-blue">Scan Screenshot</button>
+      <button id="pasteBtn" class="btn btn-sm" title="Paste screenshot directly from clipboard">Paste</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Column: Interactive 9x9 Grid & Input Controls -->
+    <section class="board-col">
+      <div class="board-shell">
+        <div class="board-with-coords">
+          <div id="colLabels" class="col-labels" aria-hidden="true"></div>
+          <div id="rowLabels" class="row-labels" aria-hidden="true"></div>
+          <div class="grid-stage">
+            <div id="sudokuGrid" class="sudoku-grid" role="grid" aria-label="Sudoku Board"></div>
+            <svg id="chainOverlay" class="chain-overlay" viewBox="0 0 900 900" aria-hidden="true"></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="board-controls">
+        <div class="control-row">
+          <div class="segmented" role="group" aria-label="Input mode">
+            <button id="modeDigitBtn" class="active">Digit</button>
+            <button id="modePencilBtn">Pencil Mark</button>
+            <button id="modeGivenBtn" title="Edit starting givens (useful for fixing scanned digits)">Edit Givens</button>
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="undoBtn" class="btn btn-sm" disabled>Undo</button>
+            <button id="recomputeCandsBtn" class="btn btn-sm" title="Reset all pencil marks to legal candidates">Reset Notes</button>
+            <button id="checkBoardBtn" class="btn btn-sm" title="Check your entries against the unique solution">Check Board</button>
+          </div>
+        </div>
+
+        <div class="numpad" id="numpad">
+          <button class="num-btn" data-num="1">1</button>
+          <button class="num-btn" data-num="2">2</button>
+          <button class="num-btn" data-num="3">3</button>
+          <button class="num-btn" data-num="4">4</button>
+          <button class="num-btn" data-num="5">5</button>
+          <button class="num-btn" data-num="6">6</button>
+          <button class="num-btn" data-num="7">7</button>
+          <button class="num-btn" data-num="8">8</button>
+          <button class="num-btn" data-num="9">9</button>
+          <button class="num-btn erase-btn" data-num="0" title="Clear cell">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: SudokuWiki Coach, Screenshot Scanner, Grader & Strategy Toggles -->
+    <aside class="coach-col">
+      <!-- Status Pill -->
+      <div id="boardStatus" class="status-pill ok">
+        <span class="status-dot"></span>
+        <span id="boardStatusText">Ready — Valid unique puzzle</span>
+      </div>
+
+      <!-- Progressive Hint Coach -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Technique Coach</h2>
+          <button id="clearHintBtn" class="btn btn-ghost btn-sm hidden">Dismiss</button>
+        </div>
+
+        <div class="hint-actions">
+          <button id="nextHintBtn" class="btn btn-primary" style="flex:1;">Get Next Hint</button>
+          <button id="applyStepBtn" class="btn btn-blue hidden">Apply Step</button>
+        </div>
+
+        <div id="hintEmptyState" class="hint-text" style="color:var(--text-muted); font-size:0.83rem;">
+          Press <strong>Get Next Hint</strong> to find the easiest next SudokuWiki technique. Hints reveal progressively: <em>Strategy → Pattern → Full Explanation</em>.
+        </div>
+
+        <div id="hintBox" class="hint-box hidden">
+          <div class="hint-meta">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="hintStrategyName" class="hint-strategy-name"></span>
+              <span id="hintTierBadge" class="tier-badge"></span>
+            </div>
+            <a id="hintWikiLink" class="wiki-link" href="#" target="_blank" rel="noopener noreferrer">SudokuWiki Guide ↗</a>
+          </div>
+
+          <div class="hint-stages" role="tablist" aria-label="Hint detail level">
+            <button class="hint-stage-btn" data-stage="1">1. Strategy</button>
+            <button class="hint-stage-btn" data-stage="2">2. Pattern</button>
+            <button class="hint-stage-btn" data-stage="3">3. Full Hint</button>
+          </div>
+
+          <p id="hintText" class="hint-text"></p>
+
+          <div class="hint-legend">
+            <span class="legend-item"><span class="swatch swatch-green"></span>Pattern / ON</span>
+            <span class="legend-item"><span class="swatch swatch-blue"></span>Pincer / OFF</span>
+            <span class="legend-item"><span class="swatch swatch-elim"></span>Eliminate</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screenshot Scanner -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Screenshot Scanner</h2>
+          <span style="font-size:0.74rem; color:var(--text-dim);">Offline · On-device</span>
+        </div>
+
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload or drop a Sudoku screenshot">
+          <div class="dropzone-title">Drop, pick, or paste (⌘V) a screenshot</div>
+          <div class="dropzone-sub">Tuned for <em>Sudoku a Day</em> &amp; dark/light mode boards</div>
+          <input id="fileInput" type="file" accept="image/*" class="hidden" />
+        </div>
+
+        <div id="scanPreviewWrap" class="scan-preview-wrap hidden">
+          <canvas id="scanCanvas" class="scan-canvas"></canvas>
+          <div class="scan-details">
+            <div id="scanSummary" style="font-weight:600;"></div>
+            <div id="scanValidation" style="color:var(--text-muted); font-size:0.76rem;"></div>
+            <div class="crop-sliders">
+              <label for="cropX">Shift X</label>
+              <input id="cropX" type="range" min="-0.06" max="0.06" step="0.002" value="0" />
+              <label for="cropY">Shift Y</label>
+              <input id="cropY" type="range" min="-0.06" max="0.06" step="0.002" value="0" />
+              <label for="cropS">Scale</label>
+              <input id="cropS" type="range" min="-0.06" max="0.06" step="0.002" value="0" />
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:2px;">
+              <button id="fixModeBtn" class="btn btn-sm">Tap Board to Fix Digits</button>
+              <button id="hideScanBtn" class="btn btn-ghost btn-sm">Hide</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Puzzle Grader -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">SudokuWiki Grader</h2>
+          <button id="gradeBtn" class="btn btn-sm">Grade Puzzle</button>
+        </div>
+        <div id="gradeOutput" class="grade-output hidden"></div>
+      </section>
+
+      <!-- Strategy Toggles -->
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Enabled Strategies</h2>
+          <button id="toggleStrategiesBtn" class="btn btn-ghost btn-sm">Show</button>
+        </div>
+
+        <div id="strategiesPanel" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-sm" data-preset="all">All (Basic–Diabolical)</button>
+            <button class="btn btn-sm" data-preset="tough">Basic + Tough</button>
+            <button class="btn btn-sm" data-preset="basic">Basic Only</button>
+          </div>
+          <div id="strategyGroups" class="strategy-groups"></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script src="js/board.js"></script>
+  <script src="js/solver.js"></script>
+  <script src="js/scanner.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

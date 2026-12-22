@@ -1,0 +1,888 @@
+/**
+ * Sudoku Coach — UI Controller & SVG Chain Renderer
+ */
+(function () {
+  'use strict';
+
+  const B = window.SudokuBoard;
+  const S = window.SudokuSolver;
+  const Scan = window.SudokuScanner;
+
+  // Application State
+  const state = {
+    board: B.createBoard(B.SAMPLE_PUZZLES[0].grid),
+    history: [],
+    selectedCell: -1,
+    inputMode: 'digit', // 'digit' | 'pencil' | 'given'
+    coordStyle: 'alpha', // 'alpha' (A1-J9) | 'rc' (r1c1)
+    showCandidates: true,
+    enabledStrategies: S.getDefaultEnabledMap(),
+
+    // Active Hint State
+    activeHint: null,
+    hintStage: 1, // 1: Strategy only | 2: Pattern | 3: Full explanation + eliminations
+
+    // Scan State
+    lastImage: null,
+    baseRectNorm: null,
+    lowConfidenceCells: new Set(),
+    flaggedMistakes: new Set(),
+  };
+
+  // DOM References
+  const el = {
+    sampleSelect: document.getElementById('sampleSelect'),
+    coordToggleBtn: document.getElementById('coordToggleBtn'),
+    candToggleBtn: document.getElementById('candToggleBtn'),
+    scanQuickBtn: document.getElementById('scanQuickBtn'),
+    pasteBtn: document.getElementById('pasteBtn'),
+
+    colLabels: document.getElementById('colLabels'),
+    rowLabels: document.getElementById('rowLabels'),
+    grid: document.getElementById('sudokuGrid'),
+    chainOverlay: document.getElementById('chainOverlay'),
+
+    modeDigitBtn: document.getElementById('modeDigitBtn'),
+    modePencilBtn: document.getElementById('modePencilBtn'),
+    modeGivenBtn: document.getElementById('modeGivenBtn'),
+    undoBtn: document.getElementById('undoBtn'),
+    recomputeCandsBtn: document.getElementById('recomputeCandsBtn'),
+    checkBoardBtn: document.getElementById('checkBoardBtn'),
+    numpad: document.getElementById('numpad'),
+
+    boardStatus: document.getElementById('boardStatus'),
+    boardStatusText: document.getElementById('boardStatusText'),
+
+    nextHintBtn: document.getElementById('nextHintBtn'),
+    applyStepBtn: document.getElementById('applyStepBtn'),
+    clearHintBtn: document.getElementById('clearHintBtn'),
+    hintEmptyState: document.getElementById('hintEmptyState'),
+    hintBox: document.getElementById('hintBox'),
+    hintStrategyName: document.getElementById('hintStrategyName'),
+    hintTierBadge: document.getElementById('hintTierBadge'),
+    hintWikiLink: document.getElementById('hintWikiLink'),
+    hintText: document.getElementById('hintText'),
+    hintStageBtns: document.querySelectorAll('.hint-stage-btn'),
+
+    dropzone: document.getElementById('dropzone'),
+    fileInput: document.getElementById('fileInput'),
+    scanPreviewWrap: document.getElementById('scanPreviewWrap'),
+    scanCanvas: document.getElementById('scanCanvas'),
+    scanSummary: document.getElementById('scanSummary'),
+    scanValidation: document.getElementById('scanValidation'),
+    cropX: document.getElementById('cropX'),
+    cropY: document.getElementById('cropY'),
+    cropS: document.getElementById('cropS'),
+    fixModeBtn: document.getElementById('fixModeBtn'),
+    hideScanBtn: document.getElementById('hideScanBtn'),
+
+    gradeBtn: document.getElementById('gradeBtn'),
+    gradeOutput: document.getElementById('gradeOutput'),
+
+    toggleStrategiesBtn: document.getElementById('toggleStrategiesBtn'),
+    strategiesPanel: document.getElementById('strategiesPanel'),
+    strategyGroups: document.getElementById('strategyGroups'),
+  };
+
+  // =========================================================================
+  // INITIALIZATION
+  // =========================================================================
+
+  function init() {
+    populateSamples();
+    buildGridDOM();
+    buildStrategyToggles();
+    bindEvents();
+    renderAll();
+  }
+
+  function populateSamples() {
+    el.sampleSelect.innerHTML = '';
+    for (const p of B.SAMPLE_PUZZLES) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name;
+      el.sampleSelect.appendChild(opt);
+    }
+    const blank = document.createElement('option');
+    blank.value = 'blank';
+    blank.textContent = 'Blank Board (Manual Entry)';
+    el.sampleSelect.appendChild(blank);
+  }
+
+  function buildGridDOM() {
+    el.grid.innerHTML = '';
+    for (let i = 0; i < 81; i++) {
+      const r = B.rowOf(i);
+      const c = B.colOf(i);
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.index = String(i);
+      cell.dataset.row = String(r);
+      cell.dataset.col = String(c);
+      cell.setAttribute('role', 'gridcell');
+      cell.addEventListener('click', () => selectCell(i));
+      el.grid.appendChild(cell);
+    }
+  }
+
+  function buildStrategyToggles() {
+    el.strategyGroups.innerHTML = '';
+    for (const tier of ['Basic', 'Tough', 'Diabolical']) {
+      const group = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 'strategy-group-title';
+      title.textContent = `${tier} Strategies`;
+      group.appendChild(title);
+
+      const list = document.createElement('div');
+      list.className = 'strategy-list';
+
+      for (const strat of S.STRATEGIES.filter((s) => s.tier === tier)) {
+        const label = document.createElement('label');
+        label.className = 'strategy-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!state.enabledStrategies[strat.id];
+        cb.dataset.stratId = strat.id;
+        cb.addEventListener('change', () => {
+          state.enabledStrategies[strat.id] = cb.checked;
+        });
+        const span = document.createElement('span');
+        span.textContent = strat.name;
+        label.appendChild(cb);
+        label.appendChild(span);
+        list.appendChild(label);
+      }
+
+      group.appendChild(list);
+      el.strategyGroups.appendChild(group);
+    }
+  }
+
+  function syncStrategyCheckboxes() {
+    el.strategyGroups.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.checked = !!state.enabledStrategies[cb.dataset.stratId];
+    });
+  }
+
+  // =========================================================================
+  // STATE MUTATIONS
+  // =========================================================================
+
+  function pushHistory() {
+    state.history.push(B.cloneBoard(state.board));
+    if (state.history.length > 100) state.history.shift();
+    el.undoBtn.disabled = state.history.length === 0;
+  }
+
+  function clearHint() {
+    state.activeHint = null;
+    state.hintStage = 1;
+  }
+
+  function loadBoard(valuesOrStr, givensInput) {
+    state.board = B.createBoard(valuesOrStr, givensInput);
+    state.history = [];
+    state.selectedCell = -1;
+    state.flaggedMistakes.clear();
+    clearHint();
+    el.gradeOutput.classList.add('hidden');
+    el.undoBtn.disabled = true;
+    renderAll();
+  }
+
+  function selectCell(idx) {
+    state.selectedCell = idx;
+    renderBoard();
+  }
+
+  function setInputMode(mode) {
+    state.inputMode = mode;
+    el.modeDigitBtn.classList.toggle('active', mode === 'digit');
+    el.modePencilBtn.classList.toggle('active', mode === 'pencil');
+    el.modeGivenBtn.classList.toggle('active', mode === 'given');
+  }
+
+  function handleNumberInput(num) {
+    const idx = state.selectedCell;
+    if (idx < 0 || idx > 80) return;
+
+    const b = state.board;
+
+    // In Edit Givens mode, allow modifying any cell (great for fixing scanned screenshots)
+    if (state.inputMode === 'given') {
+      pushHistory();
+      b.values[idx] = num;
+      b.givens[idx] = num ? 1 : 0;
+      B.recomputeCandidates(b);
+      state.lowConfidenceCells.delete(idx);
+      state.flaggedMistakes.delete(idx);
+      clearHint();
+      renderAll();
+      return;
+    }
+
+    // Protect givens during regular play
+    if (b.givens[idx] && b.values[idx] !== 0) return;
+
+    if (state.inputMode === 'digit') {
+      pushHistory();
+      if (num === 0) {
+        b.values[idx] = 0;
+        B.recomputeCandidates(b);
+      } else {
+        B.placeDigit(b, idx, num);
+      }
+      state.flaggedMistakes.delete(idx);
+      clearHint();
+      renderAll();
+    } else if (state.inputMode === 'pencil') {
+      if (b.values[idx] !== 0) return;
+      pushHistory();
+      if (num === 0) {
+        b.candidates[idx] = 0;
+      } else {
+        b.candidates[idx] ^= 1 << num;
+      }
+      clearHint();
+      renderAll();
+    }
+  }
+
+  // =========================================================================
+  // RENDERING
+  // =========================================================================
+
+  function renderAll() {
+    renderCoords();
+    renderBoard();
+    renderStatus();
+    renderHintPanel();
+  }
+
+  function renderCoords() {
+    const cols = Array.from({ length: 9 }, (_, i) =>
+      state.coordStyle === 'rc' ? `c${i + 1}` : String(i + 1)
+    );
+    const rows = Array.from({ length: 9 }, (_, i) =>
+      state.coordStyle === 'rc' ? `r${i + 1}` : B.ROW_LETTERS[i]
+    );
+    el.colLabels.innerHTML = cols.map((t) => `<span>${t}</span>`).join('');
+    el.rowLabels.innerHTML = rows.map((t) => `<span>${t}</span>`).join('');
+    el.coordToggleBtn.textContent = state.coordStyle === 'rc' ? 'r1c1' : 'A1–J9';
+  }
+
+  function renderBoard() {
+    const b = state.board;
+    const conflicts = new Set(B.findConflicts(b));
+    const sel = state.selectedCell;
+    const selVal = sel >= 0 ? b.values[sel] : 0;
+
+    // Gather active hint visual highlights according to hintStage
+    const unitCells = new Set();
+    const cellRoles = new Map();
+    const candColors = new Map(); // `${cell}:${digit}` -> color
+    let linksToDraw = [];
+
+    if (state.activeHint && state.hintStage >= 2) {
+      const hl = state.activeHint.highlights;
+
+      for (const u of hl.units) {
+        const arr = u.type === 'row' ? B.ROWS[u.index] : u.type === 'col' ? B.COLS[u.index] : B.BOXES[u.index];
+        for (const c of arr) unitCells.add(c);
+      }
+      for (const cr of hl.cells) {
+        cellRoles.set(cr.cell, cr.role);
+      }
+      for (const ch of hl.candidates) {
+        // Stage 2 (Pattern only) hides red eliminations & placement targets so user can spot the conclusion!
+        if (state.hintStage === 2 && ch.color === 'red') continue;
+        if (state.hintStage === 2 && state.activeHint.action === 'place' && ch.color === 'green') {
+          // For singles in Stage 2, highlight the cell/unit without spoiling the digit if Hidden Single
+          if (state.activeHint.strategyId === 'hidden-single') continue;
+        }
+        candColors.set(`${ch.cell}:${ch.digit}`, ch.color);
+      }
+      linksToDraw = hl.links || [];
+    }
+
+    const children = el.grid.children;
+    for (let i = 0; i < 81; i++) {
+      const cellEl = children[i];
+      const val = b.values[i];
+
+      let cls = 'cell';
+      if (val !== 0) {
+        cls += b.givens[i] ? ' given' : ' user-entry';
+      }
+      if (i === sel) cls += ' selected';
+      else if (sel >= 0 && B.sees(sel, i)) cls += ' peer';
+      if (selVal && val === selVal && i !== sel) cls += ' same-digit';
+
+      if (unitCells.has(i)) cls += ' hint-unit';
+      if (cellRoles.has(i)) cls += ` hint-role-${cellRoles.get(i)}`;
+
+      if (state.lowConfidenceCells.has(i)) cls += ' low-confidence';
+      if (conflicts.has(i) || state.flaggedMistakes.has(i)) cls += ' conflict';
+
+      cellEl.className = cls;
+
+      if (val !== 0) {
+        cellEl.innerHTML = `<span class="cell-value">${val}</span>`;
+      } else {
+        const mask = b.candidates[i];
+        const hideClass = state.showCandidates ? '' : ' hidden-cands';
+        let html = `<div class="cand-grid${hideClass}">`;
+        for (let d = 1; d <= 9; d++) {
+          const present = (mask & (1 << d)) !== 0;
+          const hlColor = candColors.get(`${i}:${d}`);
+          let cCls = 'cand';
+          if (!present && !hlColor) cCls += ' cand-absent';
+          if (hlColor) cCls += ` cand-hl cand-${hlColor}`;
+          else if (selVal === d && present) cCls += ' cand-same';
+          html += `<span class="${cCls}">${d}</span>`;
+        }
+        html += '</div>';
+        cellEl.innerHTML = html;
+      }
+    }
+
+    renderSVGLinks(linksToDraw);
+  }
+
+  /**
+   * Compute exact center (x, y) in 900x900 SVG viewBox for sub-cell candidate (cell, digit)
+   */
+  function candidateCenter(cell, digit) {
+    const r = B.rowOf(cell);
+    const c = B.colOf(cell);
+    const sr = Math.floor((digit - 1) / 3);
+    const sc = (digit - 1) % 3;
+    return {
+      x: c * 100 + 18.5 + sc * 31.5,
+      y: r * 100 + 18.5 + sr * 31.5,
+    };
+  }
+
+  function renderSVGLinks(links) {
+    if (!links || !links.length) {
+      el.chainOverlay.innerHTML = '';
+      return;
+    }
+
+    const svgParts = [
+      `<defs>
+        <marker id="arrowStrong" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399" />
+        </marker>
+        <marker id="arrowWeak" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+          <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fbbf24" />
+        </marker>
+      </defs>`,
+    ];
+
+    for (const lnk of links) {
+      const p1 = candidateCenter(lnk.fromCell, lnk.fromDigit);
+      const p2 = candidateCenter(lnk.toCell, lnk.toDigit);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const dist = Math.hypot(dx, dy) || 1;
+
+      // Shorten ends slightly so lines don't cover candidate digits
+      const trim = lnk.fromCell === lnk.toCell ? 9 : 13;
+      const x1 = p1.x + (dx / dist) * trim;
+      const y1 = p1.y + (dy / dist) * trim;
+      const x2 = p2.x - (dx / dist) * trim;
+      const y2 = p2.y - (dy / dist) * trim;
+
+      const isStrong = lnk.type === 'strong';
+      const stroke = isStrong ? '#34d399' : '#fbbf24';
+      const dash = isStrong ? '' : 'stroke-dasharray="7 5"';
+      const width = isStrong ? 3.2 : 2.5;
+      const marker = isStrong ? 'url(#arrowStrong)' : 'url(#arrowWeak)';
+
+      // Gentle quadratic curve for long same-row/same-col links so collinear chains stay visible
+      let pathD;
+      if (dist > 140 && (Math.abs(dx) < 8 || Math.abs(dy) < 8)) {
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        const nx = (-dy / dist) * 18;
+        const ny = (dx / dist) * 18;
+        pathD = `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${(mx + nx).toFixed(1)} ${(my + ny).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      } else {
+        pathD = `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      }
+
+      svgParts.push(
+        `<path d="${pathD}" fill="none" stroke="rgba(0,0,0,0.55)" stroke-width="${width + 2.4}" stroke-linecap="round" ${dash} />`,
+        `<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" ${dash} marker-end="${marker}" opacity="0.92" />`
+      );
+    }
+
+    el.chainOverlay.innerHTML = svgParts.join('');
+  }
+
+  function renderStatus() {
+    const b = state.board;
+    const empty = Array.from(b.values).filter((v) => v === 0).length;
+    const conflicts = B.findConflicts(b);
+
+    if (conflicts.length > 0) {
+      el.boardStatus.className = 'status-pill err';
+      el.boardStatusText.textContent = `Conflict detected in ${B.formatCells(conflicts.slice(0, 4), state.coordStyle)}`;
+      return;
+    }
+
+    if (empty === 0) {
+      el.boardStatus.className = 'status-pill ok';
+      el.boardStatusText.textContent = 'Puzzle Solved! Nice work.';
+      return;
+    }
+
+    const check = B.solveExact(b.values, 2);
+    if (check.count === 1) {
+      el.boardStatus.className = 'status-pill ok';
+      el.boardStatusText.textContent = `Valid · Unique solution · ${empty} cells left`;
+    } else if (check.count === 0) {
+      el.boardStatus.className = 'status-pill err';
+      el.boardStatusText.textContent = `No valid solution from current entries — check for a mistake`;
+    } else {
+      el.boardStatus.className = 'status-pill warn';
+      el.boardStatusText.textContent = `Multiple solutions (${empty} empty) — add clues or fix scanned digits`;
+    }
+  }
+
+  function renderHintPanel() {
+    const h = state.activeHint;
+    if (!h) {
+      el.hintBox.classList.add('hidden');
+      el.hintEmptyState.classList.remove('hidden');
+      el.applyStepBtn.classList.add('hidden');
+      el.clearHintBtn.classList.add('hidden');
+      return;
+    }
+
+    el.hintBox.classList.remove('hidden');
+    el.hintEmptyState.classList.add('hidden');
+    el.clearHintBtn.classList.remove('hidden');
+    el.applyStepBtn.classList.toggle('hidden', state.hintStage < 3);
+
+    el.hintStrategyName.textContent = h.strategyName;
+    el.hintTierBadge.textContent = h.tier;
+    el.hintTierBadge.className = `tier-badge tier-${h.tier}`;
+    el.hintWikiLink.href = h.wikiUrl;
+
+    el.hintStageBtns.forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.stage) === state.hintStage);
+    });
+
+    if (state.hintStage === 1) {
+      el.hintText.textContent =
+        `Try spotting a ${h.baseName} on the board yourself! Click "2. Pattern" to highlight where to look, or "3. Full Hint" for the exact step.`;
+    } else if (state.hintStage === 2) {
+      el.hintText.textContent = h.patternHint(state.coordStyle);
+    } else {
+      el.hintText.textContent = h.explanation(state.coordStyle);
+    }
+  }
+
+  // =========================================================================
+  // HINT ACTIONS
+  // =========================================================================
+
+  function requestNextHint() {
+    if (B.isSolved(state.board)) {
+      el.hintEmptyState.textContent = 'This puzzle is already completely solved!';
+      return;
+    }
+
+    // If a hint is already showing at stage 1 or 2, advance the stage!
+    if (state.activeHint && state.hintStage < 3) {
+      state.hintStage++;
+      renderBoard();
+      renderHintPanel();
+      return;
+    }
+
+    const step = S.findNextHint(state.board, state.enabledStrategies);
+    if (!step) {
+      clearHint();
+      el.hintEmptyState.classList.remove('hidden');
+      el.hintEmptyState.innerHTML =
+        'No move found with the currently enabled strategies. Try enabling <strong>Tough</strong> or <strong>Diabolical</strong> strategies below, or click <strong>Check Board</strong> to verify your pencil marks.';
+      renderBoard();
+      return;
+    }
+
+    state.activeHint = step;
+    state.hintStage = 1; // Always start with Strategy Only (SudokuWiki coach flow!)
+    renderBoard();
+    renderHintPanel();
+  }
+
+  function applyActiveHint() {
+    if (!state.activeHint) return;
+    pushHistory();
+    S.applyStep(state.board, state.activeHint);
+    clearHint();
+    renderAll();
+  }
+
+  // =========================================================================
+  // SCREENSHOT SCANNER FLOW
+  // =========================================================================
+
+  function handleImageFile(file) {
+    if (!file || !file.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      state.lastImage = img;
+      el.cropX.value = '0';
+      el.cropY.value = '0';
+      el.cropS.value = '0';
+      runScan(null);
+    };
+    img.src = url;
+  }
+
+  function runScan(overrideRect) {
+    if (!state.lastImage) return;
+    const res = Scan.scanImage(state.lastImage, overrideRect);
+    if (!overrideRect) state.baseRectNorm = res.rectNorm;
+
+    // Draw preview with detected green 9x9 grid overlay
+    const preview = el.scanCanvas;
+    const pW = 220;
+    const pH = Math.round((state.lastImage.naturalHeight / state.lastImage.naturalWidth) * pW);
+    preview.width = pW;
+    preview.height = pH;
+    const ctx = preview.getContext('2d');
+    ctx.drawImage(state.lastImage, 0, 0, pW, pH);
+
+    const rx = res.rectNorm.x * pW;
+    const ry = res.rectNorm.y * pH;
+    const rw = res.rectNorm.w * pW;
+    const rh = res.rectNorm.h * pH;
+
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+    ctx.lineWidth = 1;
+    for (let k = 1; k < 9; k++) {
+      ctx.beginPath();
+      ctx.moveTo(rx + (rw * k) / 9, ry);
+      ctx.lineTo(rx + (rw * k) / 9, ry + rh);
+      ctx.moveTo(rx, ry + (rh * k) / 9);
+      ctx.lineTo(rx + rw, ry + (rh * k) / 9);
+      ctx.stroke();
+    }
+
+    el.scanPreviewWrap.classList.remove('hidden');
+
+    // Load scanned board (distinguishing givens vs user-placed entries)
+    const givens = res.givens || new Uint8Array(81);
+    state.lowConfidenceCells = new Set(res.lowConfidenceCells);
+    loadBoard(res.values, givens);
+
+    // If the screenshot contains pencil marks on the majority of empty cells, apply them directly
+    const emptyCells = 81 - res.digitCount;
+    let appliedNotes = false;
+    if (res.scannedCandidates && res.pencilCellCount > 0 && res.pencilCellCount >= Math.max(1, emptyCells * 0.5)) {
+      for (let i = 0; i < 81; i++) {
+        if (state.board.values[i] === 0 && res.scannedCandidates[i] !== 0) {
+          state.board.candidates[i] = res.scannedCandidates[i];
+        }
+      }
+      appliedNotes = true;
+      renderBoard();
+    }
+
+    const givenCount = res.digitCount - (res.userEntryCount || 0);
+    const parts = [`${givenCount} givens`];
+    if (res.userEntryCount > 0) parts.push(`${res.userEntryCount} placed`);
+    if (appliedNotes) parts.push(`${res.pencilCellCount} pencil-mark cells`);
+    else if (res.pencilCellCount > 0) parts.push(`${res.pencilCellCount} note cells detected`);
+    el.scanSummary.textContent = `Scanned: ${parts.join(' · ')}`;
+
+    const audit = B.auditAgainstSolution(state.board);
+    if (audit.status === 'unique') {
+      if (audit.wrongValues.length > 0) {
+        for (const w of audit.wrongValues) state.flaggedMistakes.add(w.cell);
+        el.scanValidation.style.color = '#f87171';
+        el.scanValidation.textContent =
+          `Heads up: ${audit.wrongValues.length} placed entry conflicts with the unique solution (${B.formatCells(audit.wrongValues.map((w) => w.cell), state.coordStyle)}).`;
+        renderBoard();
+      } else if (audit.missingCandidates.length > 0) {
+        el.scanValidation.style.color = '#fbbf24';
+        el.scanValidation.textContent =
+          `Valid entries, but ${audit.missingCandidates.length} valid note(s) look missing (e.g. ${B.formatCell(audit.missingCandidates[0].cell, state.coordStyle)} missing ${audit.missingCandidates[0].digit}). Click "Reset Notes" to restore.`;
+      } else {
+        el.scanValidation.style.color = '#34d399';
+        el.scanValidation.textContent = appliedNotes
+          ? 'Unique solution verified — your entries & pencil marks are 100% consistent!'
+          : 'Valid board with a unique solution! Ready for hints.';
+      }
+    } else if (audit.status === 'invalid') {
+      el.scanValidation.style.color = '#fbbf24';
+      el.scanValidation.textContent = 'Board has a conflict or misread digit — nudge crop or tap amber cells in Edit Givens mode.';
+    } else {
+      el.scanValidation.style.color = '#fbbf24';
+      el.scanValidation.textContent = 'Multiple solutions — check if any faint digit was missed (tap board in Edit Givens mode).';
+    }
+  }
+
+  function applyCropAdjust() {
+    if (!state.lastImage || !state.baseRectNorm) return;
+    const dx = parseFloat(el.cropX.value);
+    const dy = parseFloat(el.cropY.value);
+    const ds = parseFloat(el.cropS.value);
+    const b = state.baseRectNorm;
+    const nw = Math.max(0.2, Math.min(1, b.w + ds));
+    const nh = Math.max(0.2, Math.min(1, b.h + ds));
+    const nx = Math.max(0, Math.min(1 - nw, b.x + dx - ds / 2));
+    const ny = Math.max(0, Math.min(1 - nh, b.y + dy - ds / 2));
+    runScan({ x: nx, y: ny, w: nw, h: nh });
+  }
+
+  // =========================================================================
+  // EVENTS
+  // =========================================================================
+
+  function bindEvents() {
+    el.sampleSelect.addEventListener('change', () => {
+      const id = el.sampleSelect.value;
+      state.lowConfidenceCells.clear();
+      if (id === 'blank') {
+        loadBoard('0'.repeat(81));
+        setInputMode('given');
+      } else {
+        const sample = B.SAMPLE_PUZZLES.find((p) => p.id === id);
+        if (sample) {
+          loadBoard(sample.grid);
+          setInputMode('digit');
+        }
+      }
+    });
+
+    el.coordToggleBtn.addEventListener('click', () => {
+      state.coordStyle = state.coordStyle === 'alpha' ? 'rc' : 'alpha';
+      renderCoords();
+      renderStatus();
+      renderHintPanel();
+    });
+
+    el.candToggleBtn.addEventListener('click', () => {
+      state.showCandidates = !state.showCandidates;
+      el.candToggleBtn.textContent = `Candidates: ${state.showCandidates ? 'On' : 'Off'}`;
+      el.candToggleBtn.classList.toggle('btn-active', state.showCandidates);
+      renderBoard();
+    });
+
+    el.scanQuickBtn.addEventListener('click', () => el.fileInput.click());
+
+    el.pasteBtn.addEventListener('click', async () => {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        el.boardStatus.className = 'status-pill warn';
+        el.boardStatusText.textContent = 'Press ⌘V to paste, or tap Scan Screenshot to pick from Photos.';
+        return;
+      }
+      try {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find((t) => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            handleImageFile(new File([blob], 'clipboard.png', { type: imgType }));
+            return;
+          }
+        }
+        el.boardStatus.className = 'status-pill warn';
+        el.boardStatusText.textContent = 'No image found on clipboard — copy a screenshot first or tap Scan Screenshot.';
+      } catch (err) {
+        el.boardStatus.className = 'status-pill warn';
+        el.boardStatusText.textContent = 'Clipboard access declined — tap Scan Screenshot to pick from Photos instead.';
+      }
+    });
+
+    el.modeDigitBtn.addEventListener('click', () => setInputMode('digit'));
+    el.modePencilBtn.addEventListener('click', () => setInputMode('pencil'));
+    el.modeGivenBtn.addEventListener('click', () => setInputMode('given'));
+
+    el.numpad.querySelectorAll('.num-btn').forEach((btn) => {
+      btn.addEventListener('click', () => handleNumberInput(Number(btn.dataset.num)));
+    });
+
+    el.undoBtn.addEventListener('click', () => {
+      if (!state.history.length) return;
+      state.board = state.history.pop();
+      el.undoBtn.disabled = state.history.length === 0;
+      state.flaggedMistakes.clear();
+      clearHint();
+      renderAll();
+    });
+
+    el.recomputeCandsBtn.addEventListener('click', () => {
+      pushHistory();
+      B.recomputeCandidates(state.board);
+      clearHint();
+      renderAll();
+    });
+
+    el.checkBoardBtn.addEventListener('click', () => {
+      const audit = B.auditAgainstSolution(state.board);
+      state.flaggedMistakes.clear();
+      if (audit.status === 'unique') {
+        for (const w of audit.wrongValues) state.flaggedMistakes.add(w.cell);
+        if (audit.wrongValues.length > 0) {
+          el.boardStatus.className = 'status-pill err';
+          el.boardStatusText.textContent =
+            `Found ${audit.wrongValues.length} wrong entry: ${B.formatCells(audit.wrongValues.map((w) => w.cell), state.coordStyle)}`;
+        } else if (audit.missingCandidates.length > 0) {
+          el.boardStatus.className = 'status-pill warn';
+          el.boardStatusText.textContent =
+            `No wrong digits, but ${audit.missingCandidates.length} valid pencil mark(s) were erased (${B.formatCell(audit.missingCandidates[0].cell, state.coordStyle)} is missing ${audit.missingCandidates[0].digit}).`;
+        } else {
+          el.boardStatus.className = 'status-pill ok';
+          el.boardStatusText.textContent = 'All entries and pencil marks are 100% consistent with the solution!';
+        }
+      } else {
+        el.boardStatus.className = 'status-pill warn';
+        el.boardStatusText.textContent = audit.message;
+      }
+      renderBoard();
+    });
+
+    // Hint Controls
+    el.nextHintBtn.addEventListener('click', requestNextHint);
+    el.applyStepBtn.addEventListener('click', applyActiveHint);
+    el.clearHintBtn.addEventListener('click', () => {
+      clearHint();
+      renderBoard();
+      renderHintPanel();
+    });
+
+    el.hintStageBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!state.activeHint) return;
+        state.hintStage = Number(btn.dataset.stage);
+        renderBoard();
+        renderHintPanel();
+      });
+    });
+
+    // Screenshot Dropzone, File Input & Paste
+    el.dropzone.addEventListener('click', () => el.fileInput.click());
+    el.dropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        el.fileInput.click();
+      }
+    });
+    el.fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    el.dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      el.dropzone.classList.add('dragover');
+    });
+    el.dropzone.addEventListener('dragleave', () => el.dropzone.classList.remove('dragover'));
+    el.dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleImageFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    document.addEventListener('paste', (e) => {
+      const items = (e.clipboardData && e.clipboardData.items) || [];
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          handleImageFile(item.getAsFile());
+          break;
+        }
+      }
+    });
+
+    el.cropX.addEventListener('input', applyCropAdjust);
+    el.cropY.addEventListener('input', applyCropAdjust);
+    el.cropS.addEventListener('input', applyCropAdjust);
+
+    el.fixModeBtn.addEventListener('click', () => {
+      setInputMode('given');
+      el.fixModeBtn.textContent = 'Edit Givens Active ✓';
+      setTimeout(() => { el.fixModeBtn.textContent = 'Tap Board to Fix Digits'; }, 1800);
+    });
+    el.hideScanBtn.addEventListener('click', () => el.scanPreviewWrap.classList.add('hidden'));
+
+    // Grader
+    el.gradeBtn.addEventListener('click', () => {
+      const res = S.gradePuzzle(state.board, state.enabledStrategies);
+      el.gradeOutput.classList.remove('hidden');
+      const entries = Object.entries(res.breakdown);
+      const tagsHtml = entries.length
+        ? entries.map(([name, cnt]) => `<span class="grade-tag">${name} ×${cnt}</span>`).join('')
+        : '<span class="grade-tag">Already solved</span>';
+      const tierCls = ['Basic', 'Tough', 'Diabolical'].includes(res.grade) ? `tier-${res.grade}` : 'tier-Diabolical';
+      el.gradeOutput.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <span><strong>Grade:</strong> <span class="tier-badge ${tierCls}">${res.grade}</span></span>
+          <span style="color:var(--text-muted); font-size:0.76rem;">${res.solved ? `Solved in ${res.steps} logical steps` : `Paused with ${res.remainingEmpty} cells left`}</span>
+        </div>
+        <div class="grade-tags">${tagsHtml}</div>
+      `;
+    });
+
+    // Strategy Drawer & Presets
+    el.toggleStrategiesBtn.addEventListener('click', () => {
+      const hidden = el.strategiesPanel.classList.toggle('hidden');
+      el.toggleStrategiesBtn.textContent = hidden ? 'Show' : 'Hide';
+    });
+
+    el.strategiesPanel.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.preset;
+        for (const s of S.STRATEGIES) {
+          if (preset === 'all') state.enabledStrategies[s.id] = true;
+          else if (preset === 'tough') state.enabledStrategies[s.id] = s.tier === 'Basic' || s.tier === 'Tough';
+          else if (preset === 'basic') state.enabledStrategies[s.id] = s.tier === 'Basic';
+        }
+        syncStrategyCheckboxes();
+      });
+    });
+
+    // Keyboard navigation & shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey) return;
+
+      if (e.key >= '1' && e.key <= '9') {
+        handleNumberInput(Number(e.key));
+      } else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') {
+        handleNumberInput(0);
+      } else if (e.key === 'p' || e.key === 'P') {
+        setInputMode(state.inputMode === 'pencil' ? 'digit' : 'pencil');
+      } else if (e.key === 'h' || e.key === 'H') {
+        requestNextHint();
+      } else if (e.key.startsWith('Arrow') && state.selectedCell >= 0) {
+        e.preventDefault();
+        let r = B.rowOf(state.selectedCell);
+        let c = B.colOf(state.selectedCell);
+        if (e.key === 'ArrowUp') r = (r + 8) % 9;
+        if (e.key === 'ArrowDown') r = (r + 1) % 9;
+        if (e.key === 'ArrowLeft') c = (c + 8) % 9;
+        if (e.key === 'ArrowRight') c = (c + 1) % 9;
+        selectCell(r * 9 + c);
+      }
+    });
+  }
+
+  init();
+})();

@@ -7,7 +7,7 @@
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#14161a",
-  "theme_color": "#14161a",
+  "theme_color": "#1d2026",
   "icons": [
     {
       "src": "./apple-touch-icon.png",

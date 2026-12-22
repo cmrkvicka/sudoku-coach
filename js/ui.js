@@ -7,9 +7,16 @@
   const B = window.SudokuBoard;
   const S = window.SudokuSolver;
   const Scan = window.SudokuScanner;
+  const G = window.SudokuGuide;
 
   // Application State
   const state = {
+    activeView: 'solver', // 'solver' | 'guide'
+    guideTierFilter: 'All',
+    guideSearch: '',
+    guideSelectedId: S.STRATEGIES[0].id,
+    guideMobileDetailOpen: false,
+
     board: B.createBoard(B.SAMPLE_PUZZLES[0].grid),
     history: [],
     selectedCell: -1,
@@ -31,6 +38,18 @@
 
   // DOM References
   const el = {
+    tabSolverBtn: document.getElementById('tabSolverBtn'),
+    tabGuideBtn: document.getElementById('tabGuideBtn'),
+    topbarSolverControls: document.getElementById('topbarSolverControls'),
+    solverView: document.getElementById('solverView'),
+    guideView: document.getElementById('guideView'),
+    guideBackToSolverBtn: document.getElementById('guideBackToSolverBtn'),
+    guideSearchInput: document.getElementById('guideSearchInput'),
+    guideTierFilters: document.getElementById('guideTierFilters'),
+    guideLayout: document.getElementById('guideLayout'),
+    guideListPane: document.getElementById('guideListPane'),
+    guideDetailPane: document.getElementById('guideDetailPane'),
+
     sampleSelect: document.getElementById('sampleSelect'),
     coordToggleBtn: document.getElementById('coordToggleBtn'),
     candToggleBtn: document.getElementById('candToggleBtn'),
@@ -60,6 +79,7 @@
     hintBox: document.getElementById('hintBox'),
     hintStrategyName: document.getElementById('hintStrategyName'),
     hintTierBadge: document.getElementById('hintTierBadge'),
+    hintOpenGuideBtn: document.getElementById('hintOpenGuideBtn'),
     hintWikiLink: document.getElementById('hintWikiLink'),
     hintText: document.getElementById('hintText'),
     hintStageBtns: document.querySelectorAll('.hint-stage-btn'),
@@ -94,6 +114,7 @@
     buildStrategyToggles();
     bindEvents();
     renderAll();
+    renderGuide();
   }
 
   function populateSamples() {
@@ -766,6 +787,33 @@
       renderHintPanel();
     });
 
+    el.hintOpenGuideBtn.addEventListener('click', () => {
+      if (!state.activeHint) return;
+      openGuideForStrategy(state.activeHint.strategyId);
+    });
+
+    // View Tabs (Solver <-> Guide)
+    el.tabSolverBtn.addEventListener('click', () => setActiveView('solver'));
+    el.tabGuideBtn.addEventListener('click', () => setActiveView('guide'));
+    el.guideBackToSolverBtn.addEventListener('click', () => setActiveView('solver'));
+
+    el.guideSearchInput.addEventListener('input', (e) => {
+      state.guideSearch = e.target.value.trim().toLowerCase();
+      state.guideMobileDetailOpen = false;
+      renderGuide();
+    });
+
+    el.guideTierFilters.querySelectorAll('[data-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.guideTierFilter = btn.dataset.tier;
+        state.guideMobileDetailOpen = false;
+        el.guideTierFilters.querySelectorAll('[data-tier]').forEach((b) => {
+          b.classList.toggle('btn-active', b === btn);
+        });
+        renderGuide();
+      });
+    });
+
     el.hintStageBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         if (!state.activeHint) return;
@@ -860,6 +908,7 @@
 
     // Keyboard navigation & shortcuts
     document.addEventListener('keydown', (e) => {
+      if (state.activeView !== 'solver') return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
       if (e.metaKey || e.ctrlKey) return;
 
@@ -882,6 +931,228 @@
         selectCell(r * 9 + c);
       }
     });
+  }
+
+  // =========================================================================
+  // VIEW SWITCHING & TECHNIQUE GUIDE
+  // =========================================================================
+
+  function setActiveView(view) {
+    state.activeView = view;
+    const isGuide = view === 'guide';
+    el.solverView.classList.toggle('hidden', isGuide);
+    el.guideView.classList.toggle('hidden', !isGuide);
+    el.topbarSolverControls.classList.toggle('hidden', isGuide);
+
+    el.tabSolverBtn.classList.toggle('active', !isGuide);
+    el.tabSolverBtn.setAttribute('aria-selected', String(!isGuide));
+    el.tabGuideBtn.classList.toggle('active', isGuide);
+    el.tabGuideBtn.setAttribute('aria-selected', String(isGuide));
+
+    if (isGuide) {
+      renderGuide();
+    } else {
+      renderBoard();
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function openGuideForStrategy(strategyId) {
+    if (G.GUIDE_MAP[strategyId]) {
+      state.guideSelectedId = strategyId;
+      state.guideTierFilter = 'All';
+      state.guideSearch = '';
+      el.guideSearchInput.value = '';
+      el.guideTierFilters.querySelectorAll('[data-tier]').forEach((b) => {
+        b.classList.toggle('btn-active', b.dataset.tier === 'All');
+      });
+      state.guideMobileDetailOpen = true;
+    }
+    setActiveView('guide');
+  }
+
+  function getFilteredGuideStrategies() {
+    const q = state.guideSearch;
+    return S.STRATEGIES.filter((s) => {
+      if (state.guideTierFilter !== 'All' && s.tier !== state.guideTierFilter) return false;
+      if (!q) return true;
+      const entry = G.GUIDE_MAP[s.id];
+      const haystack = [
+        s.name,
+        s.tier,
+        entry ? entry.tagline : '',
+        entry ? entry.summary : '',
+        entry ? entry.elimination : '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+
+  function renderGuide() {
+    if (!G) return;
+    const filtered = getFilteredGuideStrategies();
+
+    // Ensure a valid selected strategy when filtering
+    if (filtered.length && !filtered.some((s) => s.id === state.guideSelectedId)) {
+      state.guideSelectedId = filtered[0].id;
+    }
+
+    el.guideLayout.classList.toggle('mobile-detail-open', state.guideMobileDetailOpen && filtered.length > 0);
+
+    // 1. Render Left List Pane grouped by Tier
+    if (!filtered.length) {
+      el.guideListPane.innerHTML = `<div class="guide-empty">No techniques match "<strong>${escapeHtml(state.guideSearch)}</strong>". Try clearing the search or switching tiers.</div>`;
+      el.guideDetailPane.innerHTML = `<div class="guide-empty">Select a technique to read its SudokuWiki-style guide and visual diagram.</div>`;
+      return;
+    }
+
+    let listHtml = '';
+    for (const tier of ['Basic', 'Tough', 'Diabolical']) {
+      const group = filtered.filter((s) => s.tier === tier);
+      if (!group.length) continue;
+      listHtml += `<div class="guide-tier-section"><div class="guide-tier-heading">${tier} Strategies (${group.length})</div>`;
+      for (const s of group) {
+        const entry = G.GUIDE_MAP[s.id];
+        const activeCls = s.id === state.guideSelectedId ? ' active' : '';
+        listHtml += `
+          <button class="guide-list-item${activeCls}" data-guide-id="${s.id}" type="button">
+            <div class="guide-item-head">
+              <span class="guide-item-name">${escapeHtml(s.name)}</span>
+              <span class="tier-badge tier-${s.tier}">${s.tier}</span>
+            </div>
+            <span class="guide-item-tagline">${escapeHtml(entry ? entry.tagline : '')}</span>
+          </button>
+        `;
+      }
+      listHtml += `</div>`;
+    }
+    el.guideListPane.innerHTML = listHtml;
+
+    el.guideListPane.querySelectorAll('[data-guide-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.guideSelectedId = btn.dataset.guideId;
+        state.guideMobileDetailOpen = true;
+        renderGuide();
+        if (window.innerWidth <= 860) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+    });
+
+    // 2. Render Detail Pane for selected strategy
+    const idx = S.STRATEGIES.findIndex((s) => s.id === state.guideSelectedId);
+    const strat = S.STRATEGIES[idx >= 0 ? idx : 0];
+    const entry = G.GUIDE_MAP[strat.id];
+    const prevStrat = idx > 0 ? S.STRATEGIES[idx - 1] : null;
+    const nextStrat = idx >= 0 && idx < S.STRATEGIES.length - 1 ? S.STRATEGIES[idx + 1] : null;
+
+    const rulesHtml = entry.rules && entry.rules.length
+      ? `
+        <div class="guide-section">
+          <div class="guide-section-title">Rules &amp; Variants</div>
+          <div class="guide-rules-list">
+            ${entry.rules
+              .map(
+                (r) => `
+                  <div class="guide-rule-card">
+                    <div class="guide-rule-name">${escapeHtml(r.name)}</div>
+                    <div>${escapeHtml(r.desc)}</div>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    el.guideDetailPane.innerHTML = `
+      <div class="guide-mobile-bar">
+        <button id="guideMobileListBtn" class="btn btn-sm" type="button">← All Techniques</button>
+        <button id="guideMobileBackSolverBtn" class="btn btn-sm btn-primary" type="button">Back to Puzzle</button>
+      </div>
+
+      <div class="guide-detail-header">
+        <div class="guide-detail-title-row">
+          <h3 class="guide-detail-title">${escapeHtml(strat.name)}</h3>
+          <span class="tier-badge tier-${strat.tier}">${strat.tier}</span>
+        </div>
+        <a class="wiki-link" href="${strat.wikiUrl}" target="_blank" rel="noopener noreferrer">Open on SudokuWiki.org ↗</a>
+      </div>
+
+      <p class="guide-summary">${escapeHtml(entry.summary)}</p>
+
+      ${G.renderDiagramHTML(entry.diagram)}
+
+      <div class="guide-section">
+        <div class="guide-section-title">Walkthrough Example</div>
+        <p class="guide-summary">${escapeHtml(entry.example)}</p>
+      </div>
+
+      <div class="guide-section">
+        <div class="guide-section-title">How to Spot It</div>
+        <ul class="guide-bullets">
+          ${entry.howToSpot.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+        </ul>
+      </div>
+
+      ${rulesHtml}
+
+      <div class="guide-section">
+        <div class="guide-section-title">Elimination / Placement Rule</div>
+        <div class="guide-elim-box">${escapeHtml(entry.elimination)}</div>
+      </div>
+
+      <div class="guide-tip-box"><strong>Quick Tip:</strong> ${escapeHtml(entry.tip)}</div>
+
+      <div class="guide-nav-footer">
+        <button id="guidePrevBtn" class="btn btn-sm" type="button" ${prevStrat ? '' : 'disabled'}>
+          ← ${prevStrat ? escapeHtml(prevStrat.name) : 'Start'}
+        </button>
+        <button id="guideNextBtn" class="btn btn-sm" type="button" ${nextStrat ? '' : 'disabled'}>
+          ${nextStrat ? escapeHtml(nextStrat.name) : 'End'} →
+        </button>
+      </div>
+    `;
+
+    const mobileListBtn = document.getElementById('guideMobileListBtn');
+    if (mobileListBtn) {
+      mobileListBtn.addEventListener('click', () => {
+        state.guideMobileDetailOpen = false;
+        renderGuide();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      });
+    }
+    const mobileSolverBtn = document.getElementById('guideMobileBackSolverBtn');
+    if (mobileSolverBtn) {
+      mobileSolverBtn.addEventListener('click', () => setActiveView('solver'));
+    }
+    const prevBtn = document.getElementById('guidePrevBtn');
+    if (prevBtn && prevStrat) {
+      prevBtn.addEventListener('click', () => {
+        state.guideSelectedId = prevStrat.id;
+        renderGuide();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+    const nextBtn = document.getElementById('guideNextBtn');
+    if (nextBtn && nextStrat) {
+      nextBtn.addEventListener('click', () => {
+        state.guideSelectedId = nextStrat.id;
+        renderGuide();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   init();

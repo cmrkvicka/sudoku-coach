@@ -22,11 +22,14 @@
         <span class="brand-tag">SudokuWiki Logic</span>
       </div>
 
-      <nav class="segmented view-tabs" role="tablist" aria-label="App views">
-        <button id="tabSolverBtn" class="active" role="tab" aria-selected="true">Solver</button>
-        <button id="tabPracticeBtn" role="tab" aria-selected="false">Practice</button>
-        <button id="tabGuideBtn" role="tab" aria-selected="false">Guide</button>
-      </nav>
+      <div class="topbar-head-actions">
+        <nav class="segmented view-tabs" role="tablist" aria-label="App views">
+          <button id="tabSolverBtn" class="active" role="tab" aria-selected="true">Solver</button>
+          <button id="tabPracticeBtn" role="tab" aria-selected="false">Practice</button>
+          <button id="tabGuideBtn" role="tab" aria-selected="false">Guide</button>
+        </nav>
+        <button id="tabSettingsBtn" class="btn btn-sm settings-icon-btn" type="button" title="Appearance & Layout Settings" aria-label="Settings" aria-pressed="false">⚙</button>
+      </div>
     </div>
 
     <div id="topbarSolverControls" class="topbar-controls">
@@ -100,16 +103,10 @@
       </div>
     </section>
 
-    <!-- Right Column: SudokuWiki Coach, Screenshot Scanner, Grader & Strategy Toggles -->
+    <!-- Right Column: SudokuWiki Coach, Status, Screenshot Scanner, Grader & Strategy Toggles -->
     <aside class="coach-col">
-      <!-- Status Pill -->
-      <div id="boardStatus" class="status-pill ok">
-        <span class="status-dot"></span>
-        <span id="boardStatusText">Ready — Valid unique puzzle</span>
-      </div>
-
-      <!-- Progressive Hint Coach -->
-      <section class="card">
+      <!-- Progressive Hint Coach (placed directly below puzzle on mobile) -->
+      <section id="coachCard" class="card">
         <div class="card-header">
           <h2 class="card-title">Technique Coach</h2>
           <button id="clearHintBtn" class="btn btn-ghost btn-sm hidden">Dismiss</button>
@@ -144,7 +141,7 @@
 
           <p id="hintText" class="hint-text"></p>
 
-          <div class="hint-legend">
+          <div id="hintLegend" class="hint-legend">
             <span class="legend-item"><span class="swatch swatch-green"></span>Pattern / ON</span>
             <span class="legend-item"><span class="swatch swatch-blue"></span>Pincer / OFF</span>
             <span class="legend-item"><span class="swatch swatch-elim"></span>Eliminate</span>
@@ -152,8 +149,14 @@
         </div>
       </section>
 
+      <!-- Status Pill -->
+      <div id="boardStatus" class="status-pill ok">
+        <span class="status-dot"></span>
+        <span id="boardStatusText">Ready — Valid unique puzzle</span>
+      </div>
+
       <!-- Screenshot Scanner -->
-      <section class="card">
+      <section id="scannerCard" class="card">
         <div class="card-header">
           <h2 class="card-title">Screenshot Scanner</h2>
           <span style="font-size:0.74rem; color:var(--text-dim);">Offline · On-device</span>
@@ -187,7 +190,7 @@
       </section>
 
       <!-- Puzzle Grader -->
-      <section class="card">
+      <section id="graderCard" class="card">
         <div class="card-header">
           <h2 class="card-title">SudokuWiki Grader</h2>
           <button id="gradeBtn" class="btn btn-sm">Grade Puzzle</button>
@@ -196,7 +199,7 @@
       </section>
 
       <!-- Strategy Toggles -->
-      <section class="card">
+      <section id="strategiesCard" class="card">
         <div class="card-header">
           <h2 class="card-title">Enabled Strategies</h2>
           <button id="toggleStrategiesBtn" class="btn btn-ghost btn-sm">Show</button>
@@ -281,6 +284,231 @@
     <div id="guideLayout" class="guide-layout">
       <div id="guideListPane" class="guide-list-pane"></div>
       <article id="guideDetailPane" class="guide-detail-pane"></article>
+    </div>
+  </section>
+
+  <!-- Appearance, Formatting & Clean UI Settings View -->
+  <section id="settingsView" class="settings-view hidden" aria-label="Settings">
+    <div class="settings-header-card">
+      <div class="guide-toolbar-top">
+        <div>
+          <h2 class="guide-heading">Settings &amp; Appearance</h2>
+          <p class="guide-sub">Customize colors, board formatting, and declutter the main solver screen. Saved automatically on your device.</p>
+        </div>
+        <button id="settingsBackToSolverBtn" class="btn btn-sm btn-primary" type="button">← Back to Puzzle</button>
+      </div>
+    </div>
+
+    <div class="settings-grid">
+      <!-- Clean Solver UI -->
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Clean Solver Layout</h3>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="presetCleanUiBtn" class="btn btn-sm btn-primary" type="button">Minimal / Clean</button>
+            <button id="presetFullUiBtn" class="btn btn-sm" type="button">Show All</button>
+          </div>
+        </div>
+        <p class="settings-hint">Hide secondary tools to keep only your digits, board, and Technique Coach on screen.</p>
+
+        <div class="settings-toggle-list">
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Topbar Quick Tools</div>
+              <div class="setting-sub">Sample selector, A1–J9, Candidates, Scan &amp; Paste bar</div>
+            </div>
+            <input id="setShowTopbarTools" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Board Status Pill</div>
+              <div class="setting-sub">"Valid · Unique solution · cells left" banner</div>
+            </div>
+            <input id="setShowStatusPill" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Screenshot Scanner Card</div>
+              <div class="setting-sub">Dropzone and crop sliders below the coach</div>
+            </div>
+            <input id="setShowScannerCard" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">SudokuWiki Grader Card</div>
+              <div class="setting-sub">Difficulty grader card on the solver page</div>
+            </div>
+            <input id="setShowGraderCard" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Enabled Strategies Card</div>
+              <div class="setting-sub">Strategy toggle drawer at the bottom</div>
+            </div>
+            <input id="setShowStrategiesCard" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Hint Color Legend</div>
+              <div class="setting-sub">Pattern / Pincer / Eliminate legend inside hints</div>
+            </div>
+            <input id="setShowHintLegend" class="toggle-switch" type="checkbox" />
+          </label>
+        </div>
+      </section>
+
+      <!-- Theme & Colors -->
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Theme &amp; Colors</h3>
+          <button id="clearCustomColorsBtn" class="btn btn-ghost btn-sm" type="button">Reset Colors</button>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Color Theme</div>
+          <div id="themeSwatches" class="theme-swatch-grid">
+            <button class="theme-swatch" data-theme-id="dark" type="button">
+              <span class="swatch-preview" style="background:#14161a; border-color:#333946;"><span style="background:#1d2026;"></span><span style="background:#60a5fa;"></span></span>
+              <span>Midnight Dark</span>
+            </button>
+            <button class="theme-swatch" data-theme-id="oled" type="button">
+              <span class="swatch-preview" style="background:#000000; border-color:#262626;"><span style="background:#0d0e11;"></span><span style="background:#60a5fa;"></span></span>
+              <span>OLED Black</span>
+            </button>
+            <button class="theme-swatch" data-theme-id="ocean" type="button">
+              <span class="swatch-preview" style="background:#0b1320; border-color:#233554;"><span style="background:#111d30;"></span><span style="background:#38bdf8;"></span></span>
+              <span>Ocean Slate</span>
+            </button>
+            <button class="theme-swatch" data-theme-id="light" type="button">
+              <span class="swatch-preview" style="background:#f4f5f7; border-color:#cbd5e1;"><span style="background:#ffffff;"></span><span style="background:#2563eb;"></span></span>
+              <span>Warm Paper</span>
+            </button>
+            <button class="theme-swatch" data-theme-id="sepia" type="button">
+              <span class="swatch-preview" style="background:#f3ede0; border-color:#d5c7ae;"><span style="background:#fbf8f1;"></span><span style="background:#1d4ed8;"></span></span>
+              <span>Soft Sand</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Accent Color</div>
+          <div id="accentSwatches" class="accent-swatch-row">
+            <button class="accent-swatch" data-accent-id="emerald" style="--sw:#10b981;" title="Emerald" type="button"></button>
+            <button class="accent-swatch" data-accent-id="blue" style="--sw:#3b82f6;" title="Ocean Blue" type="button"></button>
+            <button class="accent-swatch" data-accent-id="violet" style="--sw:#8b5cf6;" title="Violet" type="button"></button>
+            <button class="accent-swatch" data-accent-id="amber" style="--sw:#f59e0b;" title="Amber" type="button"></button>
+            <button class="accent-swatch" data-accent-id="rose" style="--sw:#f43f5e;" title="Rose" type="button"></button>
+            <button class="accent-swatch" data-accent-id="teal" style="--sw:#14b8a6;" title="Teal" type="button"></button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Custom Color Overrides</div>
+          <div class="color-picker-grid">
+            <label class="color-picker-item">
+              <span>Background</span>
+              <input id="pickBgColor" type="color" />
+            </label>
+            <label class="color-picker-item">
+              <span>Card / Board</span>
+              <input id="pickSurfaceColor" type="color" />
+            </label>
+            <label class="color-picker-item">
+              <span>Entered Digits</span>
+              <input id="pickUserDigitColor" type="color" />
+            </label>
+            <label class="color-picker-item">
+              <span>Given Digits</span>
+              <input id="pickGivenDigitColor" type="color" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Board Formatting & Mobile Layout -->
+      <section class="card">
+        <div class="card-header">
+          <h3 class="card-title">Board Formatting &amp; Mobile Layout</h3>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Mobile Digits &amp; Editing Position</div>
+          <div class="segmented" id="setMobileControlsPos">
+            <button data-val="above" type="button">Above Puzzle</button>
+            <button data-val="below" type="button">Below Puzzle</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Coordinate Notation</div>
+          <div class="segmented" id="setCoordStyle">
+            <button data-val="alpha" type="button">A1–J9 (SudokuWiki)</button>
+            <button data-val="rc" type="button">r1c1</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Digit Size</div>
+          <div class="segmented" id="setDigitSize">
+            <button data-val="compact" type="button">Compact</button>
+            <button data-val="standard" type="button">Standard</button>
+            <button data-val="large" type="button">Large</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Pencil Mark Size</div>
+          <div class="segmented" id="setCandSize">
+            <button data-val="compact" type="button">Compact</button>
+            <button data-val="standard" type="button">Standard</button>
+            <button data-val="large" type="button">Large</button>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-group-title">Grid Line Contrast</div>
+          <div class="segmented" id="setGridContrast">
+            <button data-val="subtle" type="button">Subtle</button>
+            <button data-val="standard" type="button">Standard</button>
+            <button data-val="bold" type="button">Bold</button>
+          </div>
+        </div>
+
+        <div class="settings-toggle-list" style="margin-top:4px;">
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Show Board Coordinates</div>
+              <div class="setting-sub">A–J row letters and 1–9 column numbers</div>
+            </div>
+            <input id="setShowCoords" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Highlight Selected Row / Col / Box</div>
+              <div class="setting-sub">Subtle shading on peer cells of your selection</div>
+            </div>
+            <input id="setHighlightPeers" class="toggle-switch" type="checkbox" />
+          </label>
+
+          <label class="setting-toggle-row">
+            <div>
+              <div class="setting-label">Highlight Matching Digits</div>
+              <div class="setting-sub">Emphasize all copies of the selected number</div>
+            </div>
+            <input id="setHighlightSame" class="toggle-switch" type="checkbox" />
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <div class="settings-footer">
+      <button id="resetAllSettingsBtn" class="btn btn-sm" type="button">Reset All Settings to Defaults</button>
     </div>
   </section>
 

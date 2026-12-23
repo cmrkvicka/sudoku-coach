@@ -2,7 +2,7 @@
  * Sudoku Coach — Offline Service Worker
  * Caches all static assets so the iPhone Home Screen PWA works 100% offline.
  */
-const CACHE_NAME = 'sudoku-coach-v5';
+const CACHE_NAME = 'sudoku-coach-v6';
 const ASSETS = [
   './',
   './index.html',

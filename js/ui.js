@@ -10,9 +10,73 @@
   const G = window.SudokuGuide;
   const Gen = window.SudokuGenerator;
 
+  const SETTINGS_KEY = 'sudoku-coach-settings-v1';
+
+  const THEME_META = {
+    dark:  { bg: '#14161a', surface: '#1d2026', given: '#e2e6ed', user: '#60a5fa', themeColor: '#1d2026' },
+    oled:  { bg: '#000000', surface: '#0d0e11', given: '#e2e6ed', user: '#60a5fa', themeColor: '#0d0e11' },
+    ocean: { bg: '#0b1320', surface: '#111d30', given: '#e2e6ed', user: '#38bdf8', themeColor: '#111d30' },
+    light: { bg: '#f1f5f9', surface: '#ffffff', given: '#0f172a', user: '#2563eb', themeColor: '#ffffff' },
+    sepia: { bg: '#efe8d8', surface: '#fbf7ee', given: '#2c241b', user: '#1d4ed8', themeColor: '#fbf7ee' },
+  };
+
+  const ACCENT_META = {
+    emerald: { accent: '#10b981', hover: '#34d399', ink: '#06281e' },
+    blue:    { accent: '#3b82f6', hover: '#60a5fa', ink: '#ffffff' },
+    violet:  { accent: '#8b5cf6', hover: '#a78bfa', ink: '#ffffff' },
+    amber:   { accent: '#f59e0b', hover: '#fbbf24', ink: '#291500' },
+    rose:    { accent: '#f43f5e', hover: '#fb7185', ink: '#ffffff' },
+    teal:    { accent: '#14b8a6', hover: '#2dd4bf', ink: '#042f2e' },
+  };
+
+  const DEFAULT_SETTINGS = {
+    theme: 'dark',
+    accent: 'emerald',
+    customBg: '',
+    customSurface: '',
+    customUserDigit: '',
+    customGivenDigit: '',
+
+    mobileControlsPos: 'above', // 'above' | 'below'
+    coordStyle: 'alpha',        // 'alpha' | 'rc'
+    digitSize: 'standard',      // 'compact' | 'standard' | 'large'
+    candSize: 'standard',       // 'compact' | 'standard' | 'large'
+    gridContrast: 'standard',   // 'subtle' | 'standard' | 'bold'
+
+    showCoords: true,
+    highlightPeers: true,
+    highlightSameDigit: true,
+
+    showTopbarTools: true,
+    showStatusPill: true,
+    showScannerCard: true,
+    showGraderCard: true,
+    showStrategiesCard: true,
+    showHintLegend: true,
+  };
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (!raw) return { ...DEFAULT_SETTINGS };
+      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    } catch (_) {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  function saveSettings(settings) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (_) {}
+  }
+
+  const initialSettings = loadSettings();
+
   // Application State
   const state = {
-    activeView: 'solver', // 'solver' | 'practice' | 'guide'
+    activeView: 'solver', // 'solver' | 'practice' | 'guide' | 'settings'
+    settings: initialSettings,
     guideTierFilter: 'All',
     guideSearch: '',
     guideSelectedId: S.STRATEGIES[0].id,
@@ -30,7 +94,7 @@
     history: [],
     selectedCell: -1,
     inputMode: 'digit', // 'digit' | 'pencil' | 'given'
-    coordStyle: 'alpha', // 'alpha' (A1-J9) | 'rc' (r1c1)
+    coordStyle: initialSettings.coordStyle || 'alpha', // 'alpha' (A1-J9) | 'rc' (r1c1)
     showCandidates: true,
     enabledStrategies: S.getDefaultEnabledMap(),
 
@@ -50,10 +114,44 @@
     tabSolverBtn: document.getElementById('tabSolverBtn'),
     tabPracticeBtn: document.getElementById('tabPracticeBtn'),
     tabGuideBtn: document.getElementById('tabGuideBtn'),
+    tabSettingsBtn: document.getElementById('tabSettingsBtn'),
     topbarSolverControls: document.getElementById('topbarSolverControls'),
     solverView: document.getElementById('solverView'),
     practiceView: document.getElementById('practiceView'),
     guideView: document.getElementById('guideView'),
+    settingsView: document.getElementById('settingsView'),
+
+    coachCard: document.getElementById('coachCard'),
+    scannerCard: document.getElementById('scannerCard'),
+    graderCard: document.getElementById('graderCard'),
+    strategiesCard: document.getElementById('strategiesCard'),
+    hintLegend: document.getElementById('hintLegend'),
+
+    settingsBackToSolverBtn: document.getElementById('settingsBackToSolverBtn'),
+    presetCleanUiBtn: document.getElementById('presetCleanUiBtn'),
+    presetFullUiBtn: document.getElementById('presetFullUiBtn'),
+    setShowTopbarTools: document.getElementById('setShowTopbarTools'),
+    setShowStatusPill: document.getElementById('setShowStatusPill'),
+    setShowScannerCard: document.getElementById('setShowScannerCard'),
+    setShowGraderCard: document.getElementById('setShowGraderCard'),
+    setShowStrategiesCard: document.getElementById('setShowStrategiesCard'),
+    setShowHintLegend: document.getElementById('setShowHintLegend'),
+    themeSwatches: document.getElementById('themeSwatches'),
+    accentSwatches: document.getElementById('accentSwatches'),
+    clearCustomColorsBtn: document.getElementById('clearCustomColorsBtn'),
+    pickBgColor: document.getElementById('pickBgColor'),
+    pickSurfaceColor: document.getElementById('pickSurfaceColor'),
+    pickUserDigitColor: document.getElementById('pickUserDigitColor'),
+    pickGivenDigitColor: document.getElementById('pickGivenDigitColor'),
+    setMobileControlsPos: document.getElementById('setMobileControlsPos'),
+    setCoordStyle: document.getElementById('setCoordStyle'),
+    setDigitSize: document.getElementById('setDigitSize'),
+    setCandSize: document.getElementById('setCandSize'),
+    setGridContrast: document.getElementById('setGridContrast'),
+    setShowCoords: document.getElementById('setShowCoords'),
+    setHighlightPeers: document.getElementById('setHighlightPeers'),
+    setHighlightSame: document.getElementById('setHighlightSame'),
+    resetAllSettingsBtn: document.getElementById('resetAllSettingsBtn'),
 
     practiceBanner: document.getElementById('practiceBanner'),
     practiceBannerName: document.getElementById('practiceBannerName'),
@@ -145,6 +243,7 @@
     buildGridDOM();
     buildStrategyToggles();
     bindEvents();
+    applySettings();
     renderAll();
     renderPracticeView();
     renderGuide();
@@ -373,8 +472,8 @@
         cls += b.givens[i] ? ' given' : ' user-entry';
       }
       if (i === sel) cls += ' selected';
-      else if (sel >= 0 && B.sees(sel, i)) cls += ' peer';
-      if (selVal && val === selVal && i !== sel) cls += ' same-digit';
+      else if (sel >= 0 && state.settings.highlightPeers && B.sees(sel, i)) cls += ' peer';
+      if (selVal && state.settings.highlightSameDigit && val === selVal && i !== sel) cls += ' same-digit';
 
       if (unitCells.has(i)) cls += ' hint-unit';
       if (cellRoles.has(i)) cls += ` hint-role-${cellRoles.get(i)}`;
@@ -396,7 +495,7 @@
           let cCls = 'cand';
           if (!present && !hlColor) cCls += ' cand-absent';
           if (hlColor) cCls += ` cand-hl cand-${hlColor}`;
-          else if (selVal === d && present) cCls += ' cand-same';
+          else if (selVal === d && present && state.settings.highlightSameDigit) cCls += ' cand-same';
           html += `<span class="${cCls}">${d}</span>`;
         }
         html += '</div>';
@@ -727,9 +826,12 @@
 
     el.coordToggleBtn.addEventListener('click', () => {
       state.coordStyle = state.coordStyle === 'alpha' ? 'rc' : 'alpha';
+      state.settings.coordStyle = state.coordStyle;
+      saveSettings(state.settings);
       renderCoords();
       renderStatus();
       renderHintPanel();
+      renderSettingsUI();
     });
 
     el.candToggleBtn.addEventListener('click', () => {
@@ -827,12 +929,104 @@
       openGuideForStrategy(state.activeHint.strategyId);
     });
 
-    // View Tabs (Solver <-> Practice <-> Guide)
+    // View Tabs (Solver <-> Practice <-> Guide <-> Settings)
     el.tabSolverBtn.addEventListener('click', () => setActiveView('solver'));
     el.tabPracticeBtn.addEventListener('click', () => setActiveView('practice'));
     el.tabGuideBtn.addEventListener('click', () => setActiveView('guide'));
+    el.tabSettingsBtn.addEventListener('click', () => {
+      setActiveView(state.activeView === 'settings' ? 'solver' : 'settings');
+    });
     el.practiceBackToSolverBtn.addEventListener('click', () => setActiveView('solver'));
     el.guideBackToSolverBtn.addEventListener('click', () => setActiveView('solver'));
+    el.settingsBackToSolverBtn.addEventListener('click', () => setActiveView('solver'));
+
+    // Settings Controls
+    const updateSetting = (patch) => {
+      Object.assign(state.settings, patch);
+      saveSettings(state.settings);
+      applySettings();
+      renderAll();
+    };
+
+    el.presetCleanUiBtn.addEventListener('click', () => {
+      updateSetting({
+        showTopbarTools: false,
+        showStatusPill: false,
+        showScannerCard: false,
+        showGraderCard: false,
+        showStrategiesCard: false,
+        showHintLegend: false,
+      });
+    });
+
+    el.presetFullUiBtn.addEventListener('click', () => {
+      updateSetting({
+        showTopbarTools: true,
+        showStatusPill: true,
+        showScannerCard: true,
+        showGraderCard: true,
+        showStrategiesCard: true,
+        showHintLegend: true,
+      });
+    });
+
+    el.setShowTopbarTools.addEventListener('change', (e) => updateSetting({ showTopbarTools: e.target.checked }));
+    el.setShowStatusPill.addEventListener('change', (e) => updateSetting({ showStatusPill: e.target.checked }));
+    el.setShowScannerCard.addEventListener('change', (e) => updateSetting({ showScannerCard: e.target.checked }));
+    el.setShowGraderCard.addEventListener('change', (e) => updateSetting({ showGraderCard: e.target.checked }));
+    el.setShowStrategiesCard.addEventListener('change', (e) => updateSetting({ showStrategiesCard: e.target.checked }));
+    el.setShowHintLegend.addEventListener('change', (e) => updateSetting({ showHintLegend: e.target.checked }));
+    el.setShowCoords.addEventListener('change', (e) => updateSetting({ showCoords: e.target.checked }));
+    el.setHighlightPeers.addEventListener('change', (e) => updateSetting({ highlightPeers: e.target.checked }));
+    el.setHighlightSame.addEventListener('change', (e) => updateSetting({ highlightSameDigit: e.target.checked }));
+
+    el.themeSwatches.querySelectorAll('[data-theme-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        updateSetting({
+          theme: btn.dataset.themeId,
+          customBg: '',
+          customSurface: '',
+          customUserDigit: '',
+          customGivenDigit: '',
+        });
+      });
+    });
+
+    el.accentSwatches.querySelectorAll('[data-accent-id]').forEach((btn) => {
+      btn.addEventListener('click', () => updateSetting({ accent: btn.dataset.accentId }));
+    });
+
+    el.clearCustomColorsBtn.addEventListener('click', () => {
+      updateSetting({
+        customBg: '',
+        customSurface: '',
+        customUserDigit: '',
+        customGivenDigit: '',
+      });
+    });
+
+    el.pickBgColor.addEventListener('input', (e) => updateSetting({ customBg: e.target.value }));
+    el.pickSurfaceColor.addEventListener('input', (e) => updateSetting({ customSurface: e.target.value }));
+    el.pickUserDigitColor.addEventListener('input', (e) => updateSetting({ customUserDigit: e.target.value }));
+    el.pickGivenDigitColor.addEventListener('input', (e) => updateSetting({ customGivenDigit: e.target.value }));
+
+    const bindSegmentedSetting = (container, key) => {
+      container.querySelectorAll('[data-val]').forEach((btn) => {
+        btn.addEventListener('click', () => updateSetting({ [key]: btn.dataset.val }));
+      });
+    };
+    bindSegmentedSetting(el.setMobileControlsPos, 'mobileControlsPos');
+    bindSegmentedSetting(el.setCoordStyle, 'coordStyle');
+    bindSegmentedSetting(el.setDigitSize, 'digitSize');
+    bindSegmentedSetting(el.setCandSize, 'candSize');
+    bindSegmentedSetting(el.setGridContrast, 'gridContrast');
+
+    el.resetAllSettingsBtn.addEventListener('click', () => {
+      state.settings = { ...DEFAULT_SETTINGS };
+      saveSettings(state.settings);
+      applySettings();
+      renderAll();
+    });
 
     // Practice Generator Controls
     el.practiceModeDrillBtn.addEventListener('click', () => {
@@ -1022,11 +1216,13 @@
     const isSolver = view === 'solver';
     const isPractice = view === 'practice';
     const isGuide = view === 'guide';
+    const isSettings = view === 'settings';
 
     el.solverView.classList.toggle('hidden', !isSolver);
     el.practiceView.classList.toggle('hidden', !isPractice);
     el.guideView.classList.toggle('hidden', !isGuide);
-    el.topbarSolverControls.classList.toggle('hidden', !isSolver);
+    el.settingsView.classList.toggle('hidden', !isSettings);
+    el.topbarSolverControls.classList.toggle('hidden', !isSolver || !state.settings.showTopbarTools);
 
     el.tabSolverBtn.classList.toggle('active', isSolver);
     el.tabSolverBtn.setAttribute('aria-selected', String(isSolver));
@@ -1034,15 +1230,117 @@
     el.tabPracticeBtn.setAttribute('aria-selected', String(isPractice));
     el.tabGuideBtn.classList.toggle('active', isGuide);
     el.tabGuideBtn.setAttribute('aria-selected', String(isGuide));
+    el.tabSettingsBtn.classList.toggle('active', isSettings);
+    el.tabSettingsBtn.setAttribute('aria-pressed', String(isSettings));
 
     if (isGuide) {
       renderGuide();
     } else if (isPractice) {
       renderPracticeView();
+    } else if (isSettings) {
+      renderSettingsUI();
     } else {
       renderBoard();
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  // =========================================================================
+  // SETTINGS APPLICATION & PERSISTENCE
+  // =========================================================================
+
+  function applySettings() {
+    const cfg = state.settings;
+    const themeDef = THEME_META[cfg.theme] || THEME_META.dark;
+    const accentDef = ACCENT_META[cfg.accent] || ACCENT_META.emerald;
+    const rootStyle = document.documentElement.style;
+
+    // Theme, contrast, and typography attributes
+    if (cfg.theme && cfg.theme !== 'dark') {
+      document.body.dataset.theme = cfg.theme;
+    } else {
+      delete document.body.dataset.theme;
+    }
+    document.body.dataset.digitSize = cfg.digitSize || 'standard';
+    document.body.dataset.candSize = cfg.candSize || 'standard';
+    document.body.dataset.gridContrast = cfg.gridContrast || 'standard';
+
+    // Layout classes
+    document.body.classList.toggle('mobile-controls-below', cfg.mobileControlsPos === 'below');
+    document.body.classList.toggle('hide-coords', !cfg.showCoords);
+
+    // Accent CSS variables
+    rootStyle.setProperty('--accent', accentDef.accent);
+    rootStyle.setProperty('--accent-hover', accentDef.hover);
+    rootStyle.setProperty('--accent-ink', accentDef.ink);
+
+    // Custom color overrides (or revert to theme defaults)
+    const setOrClear = (prop, val) => {
+      if (val) rootStyle.setProperty(prop, val);
+      else rootStyle.removeProperty(prop);
+    };
+    setOrClear('--bg', cfg.customBg);
+    setOrClear('--surface', cfg.customSurface);
+    setOrClear('--grid-bg', cfg.customSurface);
+    setOrClear('--user', cfg.customUserDigit);
+    setOrClear('--given', cfg.customGivenDigit);
+
+    // Keep iPhone status bar / theme-color meta synced with active theme surface
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', cfg.customSurface || themeDef.themeColor);
+    }
+
+    // Sync coordinate style
+    state.coordStyle = cfg.coordStyle || 'alpha';
+
+    // Apply clean-UI visibility toggles
+    el.topbarSolverControls.classList.toggle('hidden', state.activeView !== 'solver' || !cfg.showTopbarTools);
+    el.boardStatus.classList.toggle('hidden', !cfg.showStatusPill);
+    el.scannerCard.classList.toggle('hidden', !cfg.showScannerCard);
+    el.graderCard.classList.toggle('hidden', !cfg.showGraderCard);
+    el.strategiesCard.classList.toggle('hidden', !cfg.showStrategiesCard);
+    el.hintLegend.classList.toggle('hidden', !cfg.showHintLegend);
+
+    renderSettingsUI();
+  }
+
+  function renderSettingsUI() {
+    const cfg = state.settings;
+    const themeDef = THEME_META[cfg.theme] || THEME_META.dark;
+
+    el.setShowTopbarTools.checked = !!cfg.showTopbarTools;
+    el.setShowStatusPill.checked = !!cfg.showStatusPill;
+    el.setShowScannerCard.checked = !!cfg.showScannerCard;
+    el.setShowGraderCard.checked = !!cfg.showGraderCard;
+    el.setShowStrategiesCard.checked = !!cfg.showStrategiesCard;
+    el.setShowHintLegend.checked = !!cfg.showHintLegend;
+    el.setShowCoords.checked = !!cfg.showCoords;
+    el.setHighlightPeers.checked = !!cfg.highlightPeers;
+    el.setHighlightSame.checked = !!cfg.highlightSameDigit;
+
+    el.themeSwatches.querySelectorAll('[data-theme-id]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.themeId === cfg.theme);
+    });
+    el.accentSwatches.querySelectorAll('[data-accent-id]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.accentId === cfg.accent);
+    });
+
+    el.pickBgColor.value = cfg.customBg || themeDef.bg;
+    el.pickSurfaceColor.value = cfg.customSurface || themeDef.surface;
+    el.pickUserDigitColor.value = cfg.customUserDigit || themeDef.user;
+    el.pickGivenDigitColor.value = cfg.customGivenDigit || themeDef.given;
+
+    const syncSeg = (container, val) => {
+      container.querySelectorAll('[data-val]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.val === val);
+      });
+    };
+    syncSeg(el.setMobileControlsPos, cfg.mobileControlsPos);
+    syncSeg(el.setCoordStyle, cfg.coordStyle);
+    syncSeg(el.setDigitSize, cfg.digitSize);
+    syncSeg(el.setCandSize, cfg.candSize);
+    syncSeg(el.setGridContrast, cfg.gridContrast);
   }
 
   // =========================================================================

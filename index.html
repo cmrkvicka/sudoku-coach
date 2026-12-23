@@ -24,6 +24,7 @@
 
       <nav class="segmented view-tabs" role="tablist" aria-label="App views">
         <button id="tabSolverBtn" class="active" role="tab" aria-selected="true">Solver</button>
+        <button id="tabPracticeBtn" role="tab" aria-selected="false">Practice</button>
         <button id="tabGuideBtn" role="tab" aria-selected="false">Guide</button>
       </nav>
     </div>
@@ -40,6 +41,24 @@
   <main id="solverView" class="workspace">
     <!-- Left Column: Interactive 9x9 Grid & Input Controls -->
     <section class="board-col">
+      <!-- Active Practice Session Banner -->
+      <div id="practiceBanner" class="practice-banner hidden">
+        <div class="practice-banner-top">
+          <div class="practice-banner-info">
+            <span class="practice-banner-label">Practice</span>
+            <strong id="practiceBannerName"></strong>
+            <span id="practiceBannerTier" class="tier-badge"></span>
+          </div>
+          <button id="practiceBannerDismissBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Dismiss practice banner">✕</button>
+        </div>
+        <div id="practiceBannerMeta" class="practice-banner-meta"></div>
+        <div class="practice-banner-actions">
+          <button id="practiceBannerNewBtn" class="btn btn-sm btn-primary" type="button">New Puzzle</button>
+          <button id="practiceBannerModeBtn" class="btn btn-sm" type="button">Reset to Start</button>
+          <button id="practiceBannerGuideBtn" class="btn btn-sm btn-blue" type="button">Read Guide</button>
+        </div>
+      </div>
+
       <div class="board-shell">
         <div class="board-with-coords">
           <div id="colLabels" class="col-labels" aria-hidden="true"></div>
@@ -195,6 +214,48 @@
     </aside>
   </main>
 
+  <!-- Practice Puzzle Generator View -->
+  <section id="practiceView" class="practice-view hidden" aria-label="Practice Puzzle Generator">
+    <div class="practice-header-card">
+      <div class="guide-toolbar-top">
+        <div>
+          <h2 class="guide-heading">Practice Generator</h2>
+          <p class="guide-sub">Generate random, verified unique-solution Sudokus guaranteed to require your chosen technique.</p>
+        </div>
+        <button id="practiceBackToSolverBtn" class="btn btn-sm" type="button">← Back to Puzzle</button>
+      </div>
+
+      <div class="practice-mode-row">
+        <div class="segmented" role="group" aria-label="Practice start mode">
+          <button id="practiceModeDrillBtn" class="active" type="button">Jump to Technique (Drill)</button>
+          <button id="practiceModeFullBtn" type="button">Full Puzzle (From Start)</button>
+        </div>
+        <span id="practiceModeDesc" class="practice-mode-desc">Starts right at the step where your chosen technique is the next move.</span>
+      </div>
+
+      <div class="practice-action-bar">
+        <div class="practice-selected-wrap">
+          <span class="practice-selected-label">Selected:</span>
+          <strong id="practiceSelectedName">Naked Single</strong>
+          <span id="practiceSelectedTier" class="tier-badge tier-Basic">Basic</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="practiceGenStatus" class="practice-gen-status"></span>
+          <button id="practiceGenerateBtn" class="btn btn-primary" type="button">Generate Random Puzzle</button>
+        </div>
+      </div>
+
+      <div id="practiceTierFilters" class="guide-filter-pills" role="group" aria-label="Filter practice techniques by tier">
+        <button class="btn btn-sm btn-active" data-tier="All" type="button">All (26)</button>
+        <button class="btn btn-sm" data-tier="Basic" type="button">Basic (10)</button>
+        <button class="btn btn-sm" data-tier="Tough" type="button">Tough (9)</button>
+        <button class="btn btn-sm" data-tier="Diabolical" type="button">Diabolical (7)</button>
+      </div>
+    </div>
+
+    <div id="practiceGrid" class="practice-sections"></div>
+  </section>
+
   <!-- Offline Technique Guide View -->
   <section id="guideView" class="guide-view hidden" aria-label="Sudoku Technique Guide">
     <div class="guide-toolbar">
@@ -227,6 +288,7 @@
   <script src="js/solver.js"></script>
   <script src="js/scanner.js"></script>
   <script src="js/guide.js"></script>
+  <script src="js/generator.js"></script>
   <script src="js/ui.js"></script>
   <script>
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

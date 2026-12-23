@@ -1274,6 +1274,174 @@ button, select, input {
   max-width: 440px;
 }
 
+/* =========================================================================
+ * PRACTICE GENERATOR VIEW & SOLVER BANNER
+ * ========================================================================= */
+.practice-view {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 20px 18px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.practice-header-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.practice-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.practice-mode-desc {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.practice-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 13px;
+}
+
+.practice-selected-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.92rem;
+}
+
+.practice-selected-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.practice-gen-status {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.practice-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.practice-tier-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.practice-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.practice-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.practice-card:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.practice-card.selected {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: #10b981;
+}
+
+.practice-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.practice-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Active Practice Banner inside Solver */
+.practice-banner {
+  background: rgba(16, 185, 129, 0.09);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  border-radius: var(--radius);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.practice-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.practice-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+
+.practice-banner-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.practice-banner-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.practice-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
 /* Mobile / iPhone Responsive */
 @media (max-width: 860px) {
   /* Keep Dynamic Island / status bar legible while scrolling */
@@ -1307,13 +1475,27 @@ button, select, input {
     width: 100%;
   }
 
+  .view-tabs button {
+    padding: 5px 10px;
+    font-size: 0.76rem;
+  }
+
   .brand-tag {
     display: none;
   }
 
+  .practice-view,
   .guide-view {
     padding: 12px calc(10px + env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
     gap: 12px;
+  }
+
+  .practice-header-card {
+    padding: 13px 13px;
+  }
+
+  .practice-card-grid {
+    grid-template-columns: 1fr;
   }
 
   .guide-layout {

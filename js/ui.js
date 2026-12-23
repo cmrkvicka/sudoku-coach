@@ -8,14 +8,23 @@
   const S = window.SudokuSolver;
   const Scan = window.SudokuScanner;
   const G = window.SudokuGuide;
+  const Gen = window.SudokuGenerator;
 
   // Application State
   const state = {
-    activeView: 'solver', // 'solver' | 'guide'
+    activeView: 'solver', // 'solver' | 'practice' | 'guide'
     guideTierFilter: 'All',
     guideSearch: '',
     guideSelectedId: S.STRATEGIES[0].id,
     guideMobileDetailOpen: false,
+
+    // Practice Generator State
+    practiceSelectedId: 'x-wing',
+    practiceTierFilter: 'All',
+    practiceMode: 'drill', // 'drill' (jump to technique) | 'full' (from start)
+    practiceGenerating: false,
+    practiceGenToken: 0,
+    activePractice: null, // { result, mode }
 
     board: B.createBoard(B.SAMPLE_PUZZLES[0].grid),
     history: [],
@@ -39,10 +48,33 @@
   // DOM References
   const el = {
     tabSolverBtn: document.getElementById('tabSolverBtn'),
+    tabPracticeBtn: document.getElementById('tabPracticeBtn'),
     tabGuideBtn: document.getElementById('tabGuideBtn'),
     topbarSolverControls: document.getElementById('topbarSolverControls'),
     solverView: document.getElementById('solverView'),
+    practiceView: document.getElementById('practiceView'),
     guideView: document.getElementById('guideView'),
+
+    practiceBanner: document.getElementById('practiceBanner'),
+    practiceBannerName: document.getElementById('practiceBannerName'),
+    practiceBannerTier: document.getElementById('practiceBannerTier'),
+    practiceBannerMeta: document.getElementById('practiceBannerMeta'),
+    practiceBannerNewBtn: document.getElementById('practiceBannerNewBtn'),
+    practiceBannerModeBtn: document.getElementById('practiceBannerModeBtn'),
+    practiceBannerGuideBtn: document.getElementById('practiceBannerGuideBtn'),
+    practiceBannerDismissBtn: document.getElementById('practiceBannerDismissBtn'),
+
+    practiceBackToSolverBtn: document.getElementById('practiceBackToSolverBtn'),
+    practiceModeDrillBtn: document.getElementById('practiceModeDrillBtn'),
+    practiceModeFullBtn: document.getElementById('practiceModeFullBtn'),
+    practiceModeDesc: document.getElementById('practiceModeDesc'),
+    practiceSelectedName: document.getElementById('practiceSelectedName'),
+    practiceSelectedTier: document.getElementById('practiceSelectedTier'),
+    practiceGenStatus: document.getElementById('practiceGenStatus'),
+    practiceGenerateBtn: document.getElementById('practiceGenerateBtn'),
+    practiceTierFilters: document.getElementById('practiceTierFilters'),
+    practiceGrid: document.getElementById('practiceGrid'),
+
     guideBackToSolverBtn: document.getElementById('guideBackToSolverBtn'),
     guideSearchInput: document.getElementById('guideSearchInput'),
     guideTierFilters: document.getElementById('guideTierFilters'),
@@ -114,6 +146,7 @@
     buildStrategyToggles();
     bindEvents();
     renderAll();
+    renderPracticeView();
     renderGuide();
   }
 
@@ -207,9 +240,11 @@
     state.history = [];
     state.selectedCell = -1;
     state.flaggedMistakes.clear();
+    state.activePractice = null;
     clearHint();
     el.gradeOutput.classList.add('hidden');
     el.undoBtn.disabled = true;
+    renderPracticeBanner();
     renderAll();
   }
 
@@ -792,10 +827,55 @@
       openGuideForStrategy(state.activeHint.strategyId);
     });
 
-    // View Tabs (Solver <-> Guide)
+    // View Tabs (Solver <-> Practice <-> Guide)
     el.tabSolverBtn.addEventListener('click', () => setActiveView('solver'));
+    el.tabPracticeBtn.addEventListener('click', () => setActiveView('practice'));
     el.tabGuideBtn.addEventListener('click', () => setActiveView('guide'));
+    el.practiceBackToSolverBtn.addEventListener('click', () => setActiveView('solver'));
     el.guideBackToSolverBtn.addEventListener('click', () => setActiveView('solver'));
+
+    // Practice Generator Controls
+    el.practiceModeDrillBtn.addEventListener('click', () => {
+      state.practiceMode = 'drill';
+      renderPracticeView();
+    });
+    el.practiceModeFullBtn.addEventListener('click', () => {
+      state.practiceMode = 'full';
+      renderPracticeView();
+    });
+
+    el.practiceGenerateBtn.addEventListener('click', () => {
+      startPracticeGeneration(state.practiceSelectedId);
+    });
+
+    el.practiceTierFilters.querySelectorAll('[data-tier]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.practiceTierFilter = btn.dataset.tier;
+        el.practiceTierFilters.querySelectorAll('[data-tier]').forEach((b) => {
+          b.classList.toggle('btn-active', b === btn);
+        });
+        renderPracticeView();
+      });
+    });
+
+    // Active Practice Banner Controls (in Solver view)
+    el.practiceBannerNewBtn.addEventListener('click', () => {
+      if (!state.activePractice) return;
+      startPracticeGeneration(state.activePractice.result.strategyId);
+    });
+    el.practiceBannerModeBtn.addEventListener('click', () => {
+      if (!state.activePractice) return;
+      const nextMode = state.activePractice.mode === 'drill' ? 'full' : 'drill';
+      loadPracticeResult(state.activePractice.result, nextMode);
+    });
+    el.practiceBannerGuideBtn.addEventListener('click', () => {
+      if (!state.activePractice) return;
+      openGuideForStrategy(state.activePractice.result.strategyId);
+    });
+    el.practiceBannerDismissBtn.addEventListener('click', () => {
+      state.activePractice = null;
+      renderPracticeBanner();
+    });
 
     el.guideSearchInput.addEventListener('input', (e) => {
       state.guideSearch = e.target.value.trim().toLowerCase();
@@ -939,22 +1019,190 @@
 
   function setActiveView(view) {
     state.activeView = view;
+    const isSolver = view === 'solver';
+    const isPractice = view === 'practice';
     const isGuide = view === 'guide';
-    el.solverView.classList.toggle('hidden', isGuide);
-    el.guideView.classList.toggle('hidden', !isGuide);
-    el.topbarSolverControls.classList.toggle('hidden', isGuide);
 
-    el.tabSolverBtn.classList.toggle('active', !isGuide);
-    el.tabSolverBtn.setAttribute('aria-selected', String(!isGuide));
+    el.solverView.classList.toggle('hidden', !isSolver);
+    el.practiceView.classList.toggle('hidden', !isPractice);
+    el.guideView.classList.toggle('hidden', !isGuide);
+    el.topbarSolverControls.classList.toggle('hidden', !isSolver);
+
+    el.tabSolverBtn.classList.toggle('active', isSolver);
+    el.tabSolverBtn.setAttribute('aria-selected', String(isSolver));
+    el.tabPracticeBtn.classList.toggle('active', isPractice);
+    el.tabPracticeBtn.setAttribute('aria-selected', String(isPractice));
     el.tabGuideBtn.classList.toggle('active', isGuide);
     el.tabGuideBtn.setAttribute('aria-selected', String(isGuide));
 
     if (isGuide) {
       renderGuide();
+    } else if (isPractice) {
+      renderPracticeView();
     } else {
       renderBoard();
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  // =========================================================================
+  // PRACTICE PUZZLE GENERATOR UI
+  // =========================================================================
+
+  function renderPracticeView() {
+    if (!Gen || !G) return;
+
+    const isDrill = state.practiceMode === 'drill';
+    el.practiceModeDrillBtn.classList.toggle('active', isDrill);
+    el.practiceModeFullBtn.classList.toggle('active', !isDrill);
+    el.practiceModeDesc.textContent = isDrill
+      ? 'Starts right at the step where your chosen technique is the next move.'
+      : 'Starts from the empty givens board so you solve the full puzzle from scratch.';
+
+    const selStrat = S.STRATEGY_MAP[state.practiceSelectedId] || S.STRATEGIES[0];
+    el.practiceSelectedName.textContent = selStrat.name;
+    el.practiceSelectedTier.textContent = selStrat.tier;
+    el.practiceSelectedTier.className = `tier-badge tier-${selStrat.tier}`;
+
+    el.practiceGenerateBtn.disabled = state.practiceGenerating;
+    el.practiceGenerateBtn.textContent = state.practiceGenerating
+      ? 'Generating…'
+      : `Generate ${selStrat.name} Puzzle`;
+
+    const filtered = S.STRATEGIES.filter(
+      (s) => state.practiceTierFilter === 'All' || s.tier === state.practiceTierFilter
+    );
+
+    let html = '';
+    for (const tier of ['Basic', 'Tough', 'Diabolical']) {
+      const group = filtered.filter((s) => s.tier === tier);
+      if (!group.length) continue;
+
+      html += `<div class="practice-tier-group"><div class="guide-tier-heading">${tier} Strategies (${group.length})</div><div class="practice-card-grid">`;
+      for (const s of group) {
+        const entry = G.GUIDE_MAP[s.id];
+        const selCls = s.id === state.practiceSelectedId ? ' selected' : '';
+        html += `
+          <div class="practice-card${selCls}" data-practice-select="${s.id}" role="button" tabindex="0">
+            <div class="practice-card-top">
+              <div class="guide-item-head">
+                <span class="guide-item-name">${escapeHtml(s.name)}</span>
+                <span class="tier-badge tier-${s.tier}">${s.tier}</span>
+              </div>
+              <span class="guide-item-tagline">${escapeHtml(entry ? entry.tagline : '')}</span>
+            </div>
+            <div class="practice-card-actions">
+              <button class="btn btn-sm btn-ghost" data-practice-guide="${s.id}" type="button">Guide</button>
+              <button class="btn btn-sm btn-primary" data-practice-go="${s.id}" type="button" ${state.practiceGenerating ? 'disabled' : ''}>Practice →</button>
+            </div>
+          </div>
+        `;
+      }
+      html += `</div></div>`;
+    }
+    el.practiceGrid.innerHTML = html;
+
+    el.practiceGrid.querySelectorAll('[data-practice-select]').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        state.practiceSelectedId = card.dataset.practiceSelect;
+        renderPracticeView();
+      });
+    });
+
+    el.practiceGrid.querySelectorAll('[data-practice-guide]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openGuideForStrategy(btn.dataset.practiceGuide);
+      });
+    });
+
+    el.practiceGrid.querySelectorAll('[data-practice-go]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.practiceSelectedId = btn.dataset.practiceGo;
+        startPracticeGeneration(btn.dataset.practiceGo);
+      });
+    });
+  }
+
+  function renderPracticeBanner() {
+    if (!state.activePractice) {
+      el.practiceBanner.classList.add('hidden');
+      return;
+    }
+    const { result, mode } = state.activePractice;
+    el.practiceBanner.classList.remove('hidden');
+    el.practiceBannerName.textContent = result.strategyName;
+    el.practiceBannerTier.textContent = result.tier;
+    el.practiceBannerTier.className = `tier-badge tier-${result.tier}`;
+
+    const modeLabel = mode === 'drill'
+      ? (result.stepsBeforeTarget > 0
+          ? `Drill Mode (${result.stepsBeforeTarget} routine step${result.stepsBeforeTarget === 1 ? '' : 's'} skipped — ${result.strategyName} is ready now!)`
+          : `Drill Mode (${result.strategyName} is ready right away!)`)
+      : `Full Puzzle (${result.clueCount} clues · ${result.strategyName} appears at step ${result.stepsBeforeTarget + 1})`;
+
+    el.practiceBannerMeta.textContent = `${modeLabel} · Verified unique solution ✓`;
+    el.practiceBannerModeBtn.textContent = mode === 'drill' ? 'Reset to Start' : 'Jump to Technique';
+    el.practiceBannerNewBtn.disabled = state.practiceGenerating;
+    el.practiceBannerNewBtn.textContent = state.practiceGenerating ? 'Generating…' : 'New Puzzle';
+  }
+
+  function loadPracticeResult(result, mode) {
+    // Ensure the practiced technique (and all strategies needed before it) are enabled
+    if (!state.enabledStrategies[result.strategyId]) {
+      state.enabledStrategies[result.strategyId] = true;
+      syncStrategyCheckboxes();
+    }
+
+    const srcBoard = mode === 'drill' ? result.drillBoard : result.startBoard;
+    state.board = B.cloneBoard(srcBoard);
+    state.history = [];
+    state.selectedCell = -1;
+    state.lowConfidenceCells.clear();
+    state.flaggedMistakes.clear();
+    state.activePractice = { result, mode };
+    clearHint();
+    el.gradeOutput.classList.add('hidden');
+    el.undoBtn.disabled = true;
+
+    renderPracticeBanner();
+    setActiveView('solver');
+    renderAll();
+  }
+
+  function startPracticeGeneration(strategyId) {
+    if (!Gen || !S.STRATEGY_MAP[strategyId]) return;
+    const token = ++state.practiceGenToken;
+    state.practiceSelectedId = strategyId;
+    state.practiceGenerating = true;
+    const stratName = S.STRATEGY_MAP[strategyId].name;
+
+    el.practiceGenStatus.textContent = `Generating random ${stratName} puzzle…`;
+    renderPracticeView();
+    renderPracticeBanner();
+
+    Gen.generatePracticePuzzle(strategyId, {
+      maxOrganicMs: 420,
+      isCancelled: () => token !== state.practiceGenToken,
+      onProgress: ({ attempts }) => {
+        if (token === state.practiceGenToken) {
+          el.practiceGenStatus.textContent = `Testing random grids (${attempts})…`;
+        }
+      },
+    }).then((result) => {
+      if (token !== state.practiceGenToken) return;
+      state.practiceGenerating = false;
+      if (!result) {
+        el.practiceGenStatus.textContent = 'Could not generate right now — tap to try again.';
+        renderPracticeView();
+        renderPracticeBanner();
+        return;
+      }
+      el.practiceGenStatus.textContent = '';
+      loadPracticeResult(result, state.practiceMode);
+    });
   }
 
   function openGuideForStrategy(strategyId) {
@@ -1079,7 +1327,10 @@
           <h3 class="guide-detail-title">${escapeHtml(strat.name)}</h3>
           <span class="tier-badge tier-${strat.tier}">${strat.tier}</span>
         </div>
-        <a class="wiki-link" href="${strat.wikiUrl}" target="_blank" rel="noopener noreferrer">Open on SudokuWiki.org ↗</a>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <button id="guidePracticeThisBtn" class="btn btn-sm btn-primary" type="button">Practice This Technique</button>
+          <a class="wiki-link" href="${strat.wikiUrl}" target="_blank" rel="noopener noreferrer">SudokuWiki.org ↗</a>
+        </div>
       </div>
 
       <p class="guide-summary">${escapeHtml(entry.summary)}</p>
@@ -1117,6 +1368,12 @@
       </div>
     `;
 
+    const practiceThisBtn = document.getElementById('guidePracticeThisBtn');
+    if (practiceThisBtn) {
+      practiceThisBtn.addEventListener('click', () => {
+        startPracticeGeneration(strat.id);
+      });
+    }
     const mobileListBtn = document.getElementById('guideMobileListBtn');
     if (mobileListBtn) {
       mobileListBtn.addEventListener('click', () => {
